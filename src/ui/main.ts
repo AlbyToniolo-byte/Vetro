@@ -179,6 +179,7 @@ function attuale(): Legame {
   return r === null ? vuoto() : colonne.daAsm(r);
 }
 function disegna(): void {
+  percorso.classList.toggle('spento', errori.length > 0);
   const ora = errori.length ? vuoto() : attuale(), l = puntato ?? ora;
   const accesi = colonne.accendi(ora, 'attiva'), indicati = colonne.accendi(puntato ?? vuoto(), 'puntata');
   editor.segna(ora.righe, puntato?.righe ?? [], errori);

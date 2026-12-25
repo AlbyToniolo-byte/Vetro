@@ -104,7 +104,7 @@ export function pannelloPipeline(config: ConfigTempi, cambia: (c: ConfigTempi) =
     h('div', { class: 'lato' },
       scelta('Inoltro dei risultati', [['si', 'attivo'], ['no', 'spento']] as const, config.forwarding ? 'si' : 'no', v => agg({ forwarding: v === 'si' })),
       scelta('Previsione dei salti', [['nonPreso', 'mai preso'], ['btfn', 'indietro sì'], ['duebit', '2 bit']] as const, config.salti, v => agg({ salti: v })), conti),
-    h('div', { class: 'diagramma' }, tabella, perche));
+    h('div', { class: 'diagramma' }, perche, tabella));
   return { el, mostra(v) {
     const t = v.tempi;
     if (!t) { tabella.replaceChildren(h('p', { class: 'nota' }, 'Con il sistema operativo il modello dei tempi è spento: qui contano milioni di istruzioni. Torna a un programma singolo per vedere la pipeline.')); conti.replaceChildren(); perche.textContent = ''; return; }

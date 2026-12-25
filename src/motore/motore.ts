@@ -157,7 +157,7 @@ export class Motore {
     }
     if (t.k === 'struct') return `{${s.get(t.nome)!.campi.map(c => `${c.nome}: ${prof > 1 ? '…' : this.valore(ind + c.offset, c.tipo, s, prof + 1)}`).join(', ')}}`;
     const v = this.leggi(ind, t.k === 'char' ? 1 : 4);
-    return v === null ? '?' : scalare(t.k === 'char' ? v & 255 : v, t);
+    return v === null ? '?' : scalare(t.k === 'char' ? v & 255 : v | 0, t);
   }
 
   vista(inCorso: boolean): Vista {

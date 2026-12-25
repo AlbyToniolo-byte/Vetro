@@ -126,6 +126,8 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0
 .gantt td { min-width: 33px; height: 18px; text-align: center; color: var(--su-fase); } .gantt .salta { min-width: 14px; }
 .f-IF { background: var(--f-if); } .f-ID { background: var(--f-id); } .f-EX { background: var(--f-ex); } .f-MEM { background: var(--f-mem); } .f-WB { background: var(--f-wb); }
 .gantt .fermo { background-image: repeating-linear-gradient(135deg, transparent 0 4px, #0003 4px 6px); }
+.spento .destra .scorri { opacity: .35; }
+.diagramma .perche { margin: 0 0 6px; min-height: 1.45em; }
 .perche { margin-top: 6px; font-size: 13px; }
 
 .caches { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; } .cache .comandi { margin: 4px 0; gap: 4px 10px; } .cache select { min-height: 26px; padding: 0 4px; font-size: 13px; }

@@ -33,6 +33,11 @@ test('il testo dato al programma si ripete identico tornando indietro', () => {
   m.indietro('istruzione'); m.indietro('istruzione'); m.esegui(1000);
   const v = m.vista(false); assert.equal(v.uscita, '65066'); assert.ok(v.uscitaDaCapo); assert.equal(v.codiceUscita, 131);
 });
+test('i valori negativi in memoria si leggono col segno', () => {
+  const m = nuovo('int g[2] = {-5, 3}; int main() { int a[2] = {-7, 1}; int x = -9; return a[0] + x + g[0]; }');
+  while (!m.vista(false).variabili.some(v => v.valore === '-9')) { assert.ok(m.viva); m.passo(); }
+  const v = m.vista(false).variabili; assert.equal(v.find(x => x.nome === 'a')!.valore, '[-7, 1]'); assert.equal(v.find(x => x.nome === 'x')!.valore, '-9');
+});
 test('punto di arresto', () => {
   const m = nuovo(); m.mettiFermate([2]);
   assert.equal(m.esegui(1000), false); assert.equal(m.riga(), 2);
