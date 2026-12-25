@@ -1,0 +1,21 @@
+{
+  "name": "vetro",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5200 --strictPort",
+    "build": "tsc && vite build",
+    "preview": "vite preview --port 5200 --strictPort",
+    "test": "node --test --test-concurrency=2 \"test/**/*.test.ts\"",
+    "tipi": "tsc"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}
