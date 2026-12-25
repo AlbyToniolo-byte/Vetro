@@ -1,0 +1,33 @@
+// Tre processi con lo stesso lavoro e priorità 1, 2 e 3. Per ciascuno si dice quando finisce, quanto ha girato davvero
+// (scatti in cui era in esecuzione) e quanto ha aspettato: la differenza tra le due cose.
+int scatti_di(int chi) {
+  int d[6];
+  for (int i = 0; processo(i, d) == 0; i++)
+    if (d[0] == chi) return d[4];
+  return -1;
+}
+
+int main() {
+  int inizio = tempo();
+  priorita(0);
+  for (int i = 1; i <= 3; i++) {
+    if (fork() == 0) {
+      priorita(i);
+      for (int giro = 1; giro <= 4; giro++) lavora(100);
+      int fine = tempo() - inizio;
+      int in_cpu = scatti_di(pid());
+      stampa_car('A' + i - 1);
+      stampa_testo(": finito dopo ");
+      stampa(fine);
+      stampa_testo(" scatti, in CPU ");
+      stampa(in_cpu);
+      stampa_testo(", in attesa ");
+      stampa(fine - in_cpu);
+      riga(" scatti");
+      return 0;
+    }
+  }
+  while (attendi(NULL) != -1) {
+  }
+  return 0;
+}

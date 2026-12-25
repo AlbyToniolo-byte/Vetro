@@ -17,8 +17,9 @@ import turni from './programmi/turni.vt?raw';
 import corsa from './programmi/corsa.vt?raw';
 import produttore from './programmi/produttore.vt?raw';
 import guasto from './programmi/guasto.vt?raw';
+import attesa from './programmi/attesa.vt?raw';
 
-export const PROGRAMMI: Record<string, string> = { shell, ls, cat, ps, filosofi, inversione, pagine, turni, corsa, produttore, guasto };
+export const PROGRAMMI: Record<string, string> = { shell, ls, cat, ps, filosofi, inversione, pagine, turni, corsa, produttore, guasto, attesa };
 export const BASE_UTENTE = 0x0001_0000;
 const LEGGIMI = 'Questo file sta sul disco di Vetro.\nOgni settore occupato rimanda al successivo nella FAT.\n';
 
