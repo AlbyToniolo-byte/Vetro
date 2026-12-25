@@ -1,0 +1,968 @@
+// Il kernel di Vetro. Gira in modo macchina, con indirizzi fisici e interruzioni spente: è una sezione critica unica.
+// Da leggere in quest'ordine: trap_kernel, scegli, gestisci_pagina, chiamata_sistema, poi il file system.
+
+// ---- Funzioni in assembly (avvio.s) ----
+int leggi_causa();
+int leggi_valore();
+void scrivi_satp(int valore);
+void aspetta_interruzione();
+
+// ---- Dispositivi ----
+const int SPEGNI = 0x00100000;
+const int MTIMECMP = 0x02004000;
+const int MTIME = 0x0200BFF8;
+const int CONSOLE = 0x10000000;
+const int DISCO_SETTORE = 0x10001000;
+const int DISCO_INDIRIZZO = 0x10001004;
+const int DISCO_COMANDO = 0x10001008;
+const int QUANTO = 20000;            // istruzioni tra due scatti del timer
+
+// ---- Memoria ----
+const int PAGINA = 4096;
+const int PRIMA_PAGINA = 0x80040000; // sotto ci sta il kernel
+const int N_PAGINE = 960;            // fino alla fine dei 4 MiB
+const int BASE_UTENTE = 0x00010000;
+const int CONDIVISA = 0x60000000;
+const int CIMA_PILA = 0x7FFFF000;
+const int MAX_PILA = 0x00040000;     // 256 KiB, assegnati una pagina alla volta
+const int MAX_HEAP = 0x00400000;
+
+const int PTE_V = 1;
+const int PTE_R = 2;
+const int PTE_W = 4;
+const int PTE_X = 8;
+const int PTE_U = 16;
+const int PTE_CONDIVISA = 256;       // i due bit liberi per il sistema: pagina condivisa davvero...
+const int PTE_COPIA = 512;           // ...oppure da copiare alla prima scrittura (copy-on-write)
+
+// ---- Processi ----
+const int LIBERO = 0;
+const int PRONTO = 1;
+const int IN_CORSO = 2;
+const int DORME = 3;
+const int SU_SEMAFORO = 4;
+const int ATTENDE_FIGLIO = 5;
+const int ATTENDE_TASTO = 6;
+const int ZOMBIE = 7;
+
+const int MAX_PROC = 16;
+const int MAX_APERTI = 4;
+const int N_STORIA = 128;
+
+struct Aperto {
+  int file;                          // indice nella directory, -1 se libero
+  int pos;
+  int modo;
+};
+
+struct Processo {
+  int regs[33];                      // x0-x31 e pc: l'ordine è quello di avvio.s
+  int stato;
+  int pid;
+  int padre;
+  int priorita;                      // scelta dal processo: 0 la più alta, 3 la più bassa
+  int effettiva;                     // può salire per ereditarietà
+  int scatti;
+  int page_fault;
+  int sveglia;                       // scatto in cui smettere di dormire
+  int semaforo;                      // quello su cui è fermo, -1 se nessuno
+  int codice;                        // codice di uscita, per il padre
+  int* tabella;                      // primo livello della tabella delle pagine
+  int eseguibile;                    // file da cui caricare le pagine
+  int fine_testo;
+  int fine_file;                     // fin qui la pagina viene dal disco, oltre è zero
+  int fine_dati;
+  int fine_heap;
+  struct Aperto aperti[MAX_APERTI];
+  char nome[20];
+  char argomento[64];
+};
+
+struct Processo tabella[MAX_PROC];
+int corrente = 0;
+int prossimo_pid = 1;
+int politica = 0;                    // 0 a turno, 1 a priorità, 2 a priorità con ereditarietà
+int scatti = 0;
+char storia[N_STORIA];               // chi girava a ogni scatto: indice + 1, 0 = nessuno
+char usi[N_PAGINE];                  // quante tabelle usano ogni pagina fisica
+int libere = N_PAGINE;
+int ultima_pagina = 0;
+
+// ---- Semafori ----
+const int MAX_SEM = 16;
+struct Semaforo {
+  int usato;                         // pid di chi l'ha creato, 0 se libero
+  int valore;
+  int possessore;                    // indice dell'ultimo processo passato, -1 se nessuno
+  int in_coda;
+  int coda[MAX_PROC];
+};
+struct Semaforo semafori[MAX_SEM];
+
+// ---- Tastiera ----
+const int N_TASTI = 256;
+char tasti[N_TASTI];
+int primo_tasto = 0;
+int quanti_tasti = 0;
+
+// ---- File system: settore 0 intestazione, 1-8 FAT, 9-10 directory, dal 11 i dati ----
+const int SETTORE = 512;
+const int N_SETTORI = 1024;
+const int SETTORE_FAT = 1;
+const int SETTORE_DIR = 9;
+const int PRIMO_DATI = 11;
+const int MAX_FILE = 32;
+const int FINE_CATENA = -1;
+const int MAGICO = 0x31585456;       // "VTX1"
+
+struct File {
+  char nome[20];
+  int dim;
+  int primo;                         // primo settore, 0 se il file è vuoto
+  int tipo;                          // 0 voce libera, 1 dati, 2 programma
+};
+int fat[N_SETTORI];                  // per ogni settore: 0 libero, il successivo del file, oppure FINE_CATENA
+struct File directory[MAX_FILE];
+int buffer[128];                     // un settore di passaggio
+
+// ==== Console ====
+
+void scrivi_car(int c) { *(int*)CONSOLE = c; }
+
+void scrivi_testo(char* s) {
+  while (*s) scrivi_car(*s++);
+}
+
+void scrivi_num(int n) {
+  char cifre[12];
+  int i = 0;
+  if (n < 0) {
+    scrivi_car('-');
+    // Si lavora sui negativi: il minimo intero non ha un opposto positivo.
+  } else n = -n;
+  do {
+    cifre[i++] = '0' - n % 10;
+    n /= 10;
+  } while (n);
+  while (i) scrivi_car(cifre[--i]);
+}
+
+void scrivi_esa(int n) {
+  for (int i = 28; i >= 0; i -= 4) {
+    int c = (n >> i) & 15;
+    scrivi_car(c < 10 ? '0' + c : 'a' + c - 10);
+  }
+}
+
+void panico(char* perche) {
+  scrivi_testo("\nIl kernel si ferma: ");
+  scrivi_testo(perche);
+  scrivi_car('\n');
+  *(int*)SPEGNI = -1;
+}
+
+int uguali(char* a, char* b) {
+  while (*a && *a == *b) {
+    a++;
+    b++;
+  }
+  return *a == *b;
+}
+
+void copia_testo(char* a, char* da, int max) {
+  int i = 0;
+  for (; i < max - 1 && da[i]; i++) a[i] = da[i];
+  a[i] = 0;
+}
+
+// ==== Pagine fisiche ====
+
+int indice_pagina(char* p) { return (p - (char*)PRIMA_PAGINA) >> 12; }
+
+/** Una pagina azzerata, oppure NULL se la memoria è finita. */
+int* prendi_pagina() {
+  for (int k = 0; k < N_PAGINE; k++) {
+    int i = (ultima_pagina + k) % N_PAGINE;
+    if (usi[i] == 0) {
+      usi[i] = 1;
+      libere--;
+      ultima_pagina = i + 1;
+      int* p = (int*)(PRIMA_PAGINA + i * PAGINA);
+      for (int* q = p; q < p + 1024; q++) *q = 0;
+      return p;
+    }
+  }
+  return NULL;
+}
+
+void lascia_pagina(char* p) {
+  int i = indice_pagina(p);
+  usi[i]--;
+  if (usi[i] == 0) libere++;
+}
+
+// ==== Memoria virtuale ====
+
+int* pagina_di(int voce) { return (int*)(((voce >> 10) & 0x3FFFFF) << 12); }
+int voce_per(int* pagina, int bit) { return ((((int)pagina >> 12) & 0xFFFFF) << 10) | bit; }
+
+/** Indirizzo della voce di secondo livello per `ind`; se manca la tabella la crea quando richiesto. */
+int* trova_voce(int* radice, int ind, int crea) {
+  if (ind < 0) return NULL;          // la metà alta non è dei processi
+  int* primo = &radice[(ind >> 22) & 1023];
+  if ((*primo & PTE_V) == 0) {
+    if (!crea) return NULL;
+    int* nuova = prendi_pagina();
+    if (!nuova) return NULL;
+    *primo = voce_per(nuova, PTE_V);
+  }
+  int* secondo = pagina_di(*primo);
+  return &secondo[(ind >> 12) & 1023];
+}
+
+void attiva(struct Processo* p) {
+  scrivi_satp(0x80000000 | (((int)p->tabella >> 12) & 0xFFFFF));
+}
+
+void libera_memoria(struct Processo* p) {
+  if (!p->tabella) return;
+  for (int i = 0; i < 1024; i++) {
+    if (p->tabella[i] & PTE_V) {
+      int* t = pagina_di(p->tabella[i]);
+      for (int k = 0; k < 1024; k++)
+        if (t[k] & PTE_V) lascia_pagina((char*)pagina_di(t[k]));
+      lascia_pagina((char*)t);
+    }
+  }
+  lascia_pagina((char*)p->tabella);
+  p->tabella = NULL;
+}
+
+int settore_di(int file, int n);
+void disco(int settore, char* dove, int comando);
+
+/** Rende accessibile la pagina di `ind`, se il processo ne ha diritto. 1 se ora si può ritentare, 0 se l'accesso è un errore. */
+int gestisci_pagina(struct Processo* p, int ind, int scrive) {
+  int* voce = trova_voce(p->tabella, ind, 0);
+  if (voce && (*voce & PTE_V)) {
+    if (!scrive || (*voce & PTE_W)) return 1;
+    if ((*voce & PTE_COPIA) == 0) return 0;      // scrittura su codice
+    int* vecchia = pagina_di(*voce);
+    int bit = ((*voce & 1023) & ~PTE_COPIA) | PTE_W;
+    if (usi[indice_pagina((char*)vecchia)] == 1) {
+      *voce |= PTE_W;                            // era rimasto l'unico: niente copia
+      *voce &= ~PTE_COPIA;
+      return 1;
+    }
+    int* nuova = prendi_pagina();
+    if (!nuova) return 0;
+    for (int i = 0; i < 1024; i++) nuova[i] = vecchia[i];
+    lascia_pagina((char*)vecchia);
+    *voce = voce_per(nuova, bit);
+    return 1;
+  }
+
+  int pagina = ind & ~(PAGINA - 1);
+  int bit = PTE_V | PTE_R | PTE_W | PTE_U;
+  if (ind >= BASE_UTENTE && ind < p->fine_dati) {
+    bit |= PTE_X;
+    if (pagina + PAGINA <= p->fine_testo) {
+      if (scrive) return 0;
+      bit &= ~PTE_W;
+    }
+  } else if (ind >= p->fine_dati && ind < p->fine_heap) {
+  } else if (ind >= CIMA_PILA - MAX_PILA && ind < CIMA_PILA) {
+  } else return 0;
+
+  int* nuova = prendi_pagina();
+  if (!nuova) return 0;
+  voce = trova_voce(p->tabella, ind, 1);
+  if (!voce) {
+    lascia_pagina((char*)nuova);
+    return 0;
+  }
+  if (ind < p->fine_dati) {
+    // Il primo settore del file è l'intestazione, poi l'immagine è allineata alle pagine.
+    for (int k = 0; k < 8; k++) {
+      int da = pagina - BASE_UTENTE + k * SETTORE;
+      if (BASE_UTENTE + da < p->fine_file)
+        disco(settore_di(p->eseguibile, 1 + da / SETTORE), (char*)nuova + k * SETTORE, 1);
+    }
+  }
+  *voce = voce_per(nuova, bit);
+  return 1;
+}
+
+/** Indirizzo fisico di un indirizzo del processo, caricando la pagina se serve. NULL se non è suo. */
+char* fisico(struct Processo* p, char* ind, int scrive) {
+  int v = (int)ind;
+  if (v < 0 || !gestisci_pagina(p, v, scrive)) return NULL;
+  int* voce = trova_voce(p->tabella, v, 0);
+  return (char*)pagina_di(*voce) + (v & (PAGINA - 1));
+}
+
+/** Copie tra kernel e processo: ogni pagina si traduce a parte, perché quelle vicine possono essere lontane in RAM. */
+int copia_da_utente(struct Processo* p, char* a, char* da, int n) {
+  char* f = NULL;
+  for (int i = 0; i < n; i++) {
+    if (f == NULL || ((int)(da + i) & (PAGINA - 1)) == 0) f = fisico(p, da + i, 0);
+    if (!f) return 0;
+    a[i] = *f++;
+  }
+  return 1;
+}
+
+int copia_a_utente(struct Processo* p, char* a, char* da, int n) {
+  char* f = NULL;
+  for (int i = 0; i < n; i++) {
+    if (f == NULL || ((int)(a + i) & (PAGINA - 1)) == 0) f = fisico(p, a + i, 1);
+    if (!f) return 0;
+    *f++ = da[i];
+  }
+  return 1;
+}
+
+int testo_da_utente(struct Processo* p, char* a, char* da, int max) {
+  for (int i = 0; i < max; i++) {
+    if (!copia_da_utente(p, a + i, da + i, 1)) return 0;
+    if (a[i] == 0) return 1;
+  }
+  a[max - 1] = 0;
+  return 1;
+}
+
+// ==== Disco e file ====
+
+void disco(int settore, char* dove, int comando) {
+  *(int*)DISCO_SETTORE = settore;
+  *(int*)DISCO_INDIRIZZO = (int)dove;
+  *(int*)DISCO_COMANDO = comando;
+}
+
+/** Riscrive su disco solo il settore che contiene la voce cambiata. */
+void salva_fat(int i) { disco(SETTORE_FAT + i / 128, (char*)&fat[i & ~127], 2); }
+void salva_dir(int f) { disco(SETTORE_DIR + f / 16, (char*)&directory[f & ~15], 2); }
+
+int settore_di(int file, int n) {
+  int s = directory[file].primo;
+  while (n-- > 0 && s > 0) s = fat[s];
+  return s;
+}
+
+int trova_file(char* nome) {
+  for (int i = 0; i < MAX_FILE; i++)
+    if (directory[i].tipo && uguali(directory[i].nome, nome)) return i;
+  return -1;
+}
+
+int prendi_settore() {
+  for (int i = PRIMO_DATI; i < N_SETTORI; i++) {
+    if (fat[i] == 0) {
+      fat[i] = FINE_CATENA;
+      salva_fat(i);
+      return i;
+    }
+  }
+  return 0;
+}
+
+void svuota_file(int f) {
+  int s = directory[f].primo;
+  while (s > 0) {
+    int dopo = fat[s];
+    fat[s] = 0;
+    salva_fat(s);
+    s = dopo;
+  }
+  directory[f].primo = 0;
+  directory[f].dim = 0;
+  salva_dir(f);
+}
+
+/** Un file aperto o in esecuzione non si può né cancellare né svuotare. */
+int in_uso(int f) {
+  for (int i = 0; i < MAX_PROC; i++) {
+    struct Processo* p = &tabella[i];
+    if (p->stato == LIBERO || p->stato == ZOMBIE) continue;
+    if (p->eseguibile == f) return 1;
+    for (int k = 0; k < MAX_APERTI; k++)
+      if (p->aperti[k].file == f) return 1;
+  }
+  return 0;
+}
+
+int apri_file(struct Processo* p, char* nome, int modo) {
+  int fd = 0;
+  while (fd < MAX_APERTI && p->aperti[fd].file >= 0) fd++;
+  if (fd == MAX_APERTI || modo < 0 || modo > 2 || nome[0] == 0) return -1;
+  int f = trova_file(nome);
+  if (modo == 0) {
+    if (f < 0) return -1;
+  } else {
+    if (f >= 0 && (in_uso(f) || directory[f].tipo == 2)) return -1;
+    if (f < 0) {
+      f = 0;
+      while (f < MAX_FILE && directory[f].tipo) f++;
+      if (f == MAX_FILE) return -1;
+      copia_testo(directory[f].nome, nome, 20);
+      directory[f].dim = 0;
+      directory[f].primo = 0;
+      directory[f].tipo = 1;
+      salva_dir(f);
+    } else if (modo == 1) svuota_file(f);
+  }
+  p->aperti[fd].file = f;
+  p->aperti[fd].pos = modo == 2 ? directory[f].dim : 0;
+  p->aperti[fd].modo = modo;
+  return fd;
+}
+
+int leggi_file(struct Processo* p, struct Aperto* a, char* dove, int n) {
+  struct File* f = &directory[a->file];
+  int fatti = 0;
+  while (fatti < n && a->pos < f->dim) {
+    int inizio = a->pos % SETTORE;
+    int pezzo = SETTORE - inizio;
+    if (pezzo > n - fatti) pezzo = n - fatti;
+    if (pezzo > f->dim - a->pos) pezzo = f->dim - a->pos;
+    disco(settore_di(a->file, a->pos / SETTORE), (char*)buffer, 1);
+    if (!copia_a_utente(p, dove + fatti, (char*)buffer + inizio, pezzo)) return -1;
+    fatti += pezzo;
+    a->pos += pezzo;
+  }
+  return fatti;
+}
+
+int scrivi_file(struct Processo* p, struct Aperto* a, char* da, int n) {
+  struct File* f = &directory[a->file];
+  int fatti = 0;
+  while (fatti < n) {
+    int inizio = a->pos % SETTORE;
+    int pezzo = SETTORE - inizio;
+    if (pezzo > n - fatti) pezzo = n - fatti;
+    int s;
+    if (inizio == 0) {
+      // Si entra in un settore nuovo: va agganciato in fondo alla catena.
+      s = prendi_settore();
+      if (s == 0) break;                         // disco pieno
+      if (f->primo == 0) f->primo = s;
+      else {
+        int ultimo = settore_di(a->file, a->pos / SETTORE - 1);
+        fat[ultimo] = s;
+        salva_fat(ultimo);
+      }
+      for (int i = 0; i < 128; i++) buffer[i] = 0;
+    } else {
+      s = settore_di(a->file, a->pos / SETTORE);
+      disco(s, (char*)buffer, 1);
+    }
+    int bene = copia_da_utente(p, (char*)buffer + inizio, da + fatti, pezzo);
+    disco(s, (char*)buffer, 2);
+    fatti += pezzo;
+    a->pos += pezzo;
+    f->dim = a->pos;
+    if (!bene) return -1;
+  }
+  salva_dir(a->file);
+  return fatti;
+}
+
+int cancella_file(char* nome) {
+  int f = trova_file(nome);
+  if (f < 0 || in_uso(f)) return -1;
+  svuota_file(f);
+  directory[f].tipo = 0;
+  salva_dir(f);
+  return 0;
+}
+
+// ==== Vita dei processi ====
+
+int per_pid(int pid) {
+  for (int i = 0; i < MAX_PROC; i++)
+    if (tabella[i].stato != LIBERO && tabella[i].pid == pid) return i;
+  return -1;
+}
+
+/** Prepara p a eseguire un file da zero. Il codice non si carica qui: arriverà pagina per pagina, a ogni page fault. */
+int carica_programma(struct Processo* p, char* nome, char* argomento) {
+  int f = trova_file(nome);
+  if (f < 0 || directory[f].tipo != 2) return -1;
+  int* radice = prendi_pagina();
+  if (!radice) return -1;
+  disco(directory[f].primo, (char*)buffer, 1);
+  if (buffer[0] != MAGICO) {
+    lascia_pagina((char*)radice);
+    return -1;
+  }
+  libera_memoria(p);
+  p->tabella = radice;
+  p->eseguibile = f;
+  p->fine_file = BASE_UTENTE + buffer[2];
+  p->fine_dati = (p->fine_file + buffer[3] + PAGINA - 1) & ~(PAGINA - 1);
+  p->fine_heap = p->fine_dati;
+  p->fine_testo = buffer[4];
+  for (int i = 0; i < 32; i++) p->regs[i] = 0;
+  p->regs[2] = CIMA_PILA;
+  p->regs[32] = buffer[1];
+  copia_testo(p->nome, nome, 20);
+  copia_testo(p->argomento, argomento, 64);
+  return 0;
+}
+
+int nuovo_processo() {
+  for (int i = 0; i < MAX_PROC; i++) {
+    struct Processo* p = &tabella[i];
+    if (p->stato == LIBERO) {
+      p->pid = prossimo_pid++;
+      p->scatti = 0;
+      p->page_fault = 0;
+      p->semaforo = -1;
+      p->eseguibile = -1;
+      p->tabella = NULL;
+      for (int k = 0; k < MAX_APERTI; k++) p->aperti[k].file = -1;
+      return i;
+    }
+  }
+  return -1;
+}
+
+int duplica(struct Processo* padre) {
+  int i = nuovo_processo();
+  if (i < 0) return -1;
+  struct Processo* p = &tabella[i];
+  p->tabella = prendi_pagina();
+  if (!p->tabella) return -1;
+  for (int a = 0; a < 1024; a++) {
+    if ((padre->tabella[a] & PTE_V) == 0) continue;
+    int* da = pagina_di(padre->tabella[a]);
+    int* verso = prendi_pagina();
+    if (!verso) {
+      libera_memoria(p);
+      return -1;
+    }
+    p->tabella[a] = voce_per(verso, PTE_V);
+    for (int b = 0; b < 1024; b++) {
+      int v = da[b];
+      if (v & PTE_V) {
+        // Nessuna copia adesso: padre e figlio guardano la stessa pagina, in sola lettura, finché uno dei due scrive.
+        if ((v & PTE_W) && (v & PTE_CONDIVISA) == 0) {
+          v = (v & ~PTE_W) | PTE_COPIA;
+          da[b] = v;
+        }
+        verso[b] = v;
+        usi[indice_pagina((char*)pagina_di(v))]++;
+      }
+    }
+  }
+  attiva(padre);                                 // i permessi del padre sono cambiati: la TLB va svuotata
+  for (int k = 0; k < 33; k++) p->regs[k] = padre->regs[k];
+  for (int k = 0; k < MAX_APERTI; k++) {
+    p->aperti[k].file = padre->aperti[k].file;
+    p->aperti[k].pos = padre->aperti[k].pos;
+    p->aperti[k].modo = padre->aperti[k].modo;
+  }
+  copia_testo(p->nome, padre->nome, 20);
+  copia_testo(p->argomento, padre->argomento, 64);
+  p->eseguibile = padre->eseguibile;
+  p->fine_testo = padre->fine_testo;
+  p->fine_file = padre->fine_file;
+  p->fine_dati = padre->fine_dati;
+  p->fine_heap = padre->fine_heap;
+  p->padre = padre->pid;
+  p->priorita = padre->priorita;
+  p->effettiva = padre->priorita;
+  p->regs[10] = 0;                               // il figlio riconosce sé stesso dallo zero
+  p->stato = PRONTO;
+  return p->pid;
+}
+
+void ricalcola_priorita(int i);
+void togli_dalla_coda(int s, int i);
+void chiudi_semaforo(int s);
+
+void termina_processo(int i, int codice) {
+  struct Processo* p = &tabella[i];
+  if (p->pid == 1) {
+    scrivi_testo("\nSistema spento.\n");
+    *(int*)SPEGNI = codice;
+    return;
+  }
+  if (p->stato == SU_SEMAFORO) togli_dalla_coda(p->semaforo, i);
+  for (int s = 0; s < MAX_SEM; s++) {
+    if (semafori[s].possessore == i) semafori[s].possessore = -1;
+    if (semafori[s].usato == p->pid) chiudi_semaforo(s);
+  }
+  libera_memoria(p);
+  p->codice = codice;
+  p->stato = ZOMBIE;                             // resta in tabella finché il padre non legge il codice
+  for (int k = 0; k < MAX_PROC; k++) {
+    if (tabella[k].stato != LIBERO && tabella[k].padre == p->pid) tabella[k].padre = 1;
+  }
+  // Si svegliano sia il padre sia il processo 1, che potrebbe avere appena ereditato uno zombie.
+  int padre = per_pid(p->padre);
+  if (padre >= 0 && tabella[padre].stato == ATTENDE_FIGLIO) tabella[padre].stato = PRONTO;
+  int primo = per_pid(1);
+  if (primo >= 0 && tabella[primo].stato == ATTENDE_FIGLIO) tabella[primo].stato = PRONTO;
+}
+
+// ==== Semafori ====
+
+int semaforo_valido(int s) { return s >= 0 && s < MAX_SEM && semafori[s].usato; }
+
+void togli_dalla_coda(int s, int i) {
+  struct Semaforo* q = &semafori[s];
+  int k = 0;
+  while (k < q->in_coda && q->coda[k] != i) k++;
+  if (k == q->in_coda) return;
+  q->in_coda--;
+  for (; k < q->in_coda; k++) q->coda[k] = q->coda[k + 1];
+}
+
+/** La priorità effettiva è la migliore tra la propria e quelle di chi aspetta un semaforo che possiedo. */
+void ricalcola_priorita(int i) {
+  int nuova = tabella[i].priorita;
+  if (politica == 2) {
+    for (int s = 0; s < MAX_SEM; s++) {
+      if (semafori[s].usato && semafori[s].possessore == i)
+        for (int k = 0; k < semafori[s].in_coda; k++) {
+          int e = tabella[semafori[s].coda[k]].effettiva;
+          if (e < nuova) nuova = e;
+        }
+    }
+  }
+  tabella[i].effettiva = nuova;
+}
+
+void eredita(int s) {
+  // Chi possiede il semaforo può essere fermo su un altro: l'eredità si propaga lungo la catena, al più MAX_PROC volte.
+  for (int passi = 0; passi < MAX_PROC && s >= 0; passi++) {
+    int chi = semafori[s].possessore;
+    if (chi < 0) return;
+    ricalcola_priorita(chi);
+    s = tabella[chi].stato == SU_SEMAFORO ? tabella[chi].semaforo : -1;
+  }
+}
+
+int crea_semaforo(int pid, int valore) {
+  for (int s = 0; s < MAX_SEM; s++) {
+    if (!semafori[s].usato) {
+      semafori[s].usato = pid;
+      semafori[s].valore = valore;
+      semafori[s].possessore = -1;
+      semafori[s].in_coda = 0;
+      return s;
+    }
+  }
+  return -1;
+}
+
+void sveglia_da_semaforo(int i, int risultato) {
+  tabella[i].semaforo = -1;
+  tabella[i].regs[10] = risultato;
+  tabella[i].stato = PRONTO;
+}
+
+void chiudi_semaforo(int s) {
+  struct Semaforo* q = &semafori[s];
+  while (q->in_coda) sveglia_da_semaforo(q->coda[--q->in_coda], -1);
+  q->usato = 0;
+}
+
+void giu(int i, int s) {
+  struct Semaforo* q = &semafori[s];
+  tabella[i].regs[10] = 0;
+  if (q->valore > 0) {
+    q->valore--;
+    q->possessore = i;
+    return;
+  }
+  q->coda[q->in_coda++] = i;
+  tabella[i].semaforo = s;
+  tabella[i].stato = SU_SEMAFORO;
+  eredita(s);
+}
+
+void su(int i, int s) {
+  struct Semaforo* q = &semafori[s];
+  if (q->in_coda == 0) {
+    q->valore++;
+    q->possessore = -1;
+  } else {
+    // Il semaforo passa di mano direttamente: chi arriva dopo non può rubarlo a chi aspettava.
+    int k = 0;
+    if (politica) {
+      for (int j = 1; j < q->in_coda; j++)
+        if (tabella[q->coda[j]].effettiva < tabella[q->coda[k]].effettiva) k = j;
+    }
+    int chi = q->coda[k];
+    togli_dalla_coda(s, chi);
+    q->possessore = chi;
+    sveglia_da_semaforo(chi, 0);
+    ricalcola_priorita(chi);
+  }
+  ricalcola_priorita(i);
+}
+
+// ==== Tempo e scheduler ====
+
+void programma_timer() {
+  // shortcut: solo i 32 bit bassi, bastano per 4 miliardi di istruzioni
+  *(int*)MTIMECMP = *(int*)MTIME + QUANTO;
+  *(int*)(MTIMECMP + 4) = 0;
+}
+
+void scatto(int chi) {
+  storia[scatti % N_STORIA] = chi + 1;
+  scatti++;
+  if (chi >= 0) tabella[chi].scatti++;
+  programma_timer();
+  while (quanti_tasti < N_TASTI) {
+    int c = *(int*)CONSOLE;
+    if (c < 0) break;
+    tasti[(primo_tasto + quanti_tasti) % N_TASTI] = c;
+    quanti_tasti++;
+  }
+  for (int i = 0; i < MAX_PROC; i++) {
+    struct Processo* p = &tabella[i];
+    if (p->stato == DORME && p->sveglia <= scatti) p->stato = PRONTO;
+    if (p->stato == ATTENDE_TASTO && quanti_tasti) p->stato = PRONTO;
+  }
+}
+
+/** Il prossimo processo pronto, partendo da quello dopo l'attuale; -1 se dormono tutti. */
+int scegli() {
+  int migliore = -1;
+  for (int k = 1; k <= MAX_PROC; k++) {
+    int i = (corrente + k) % MAX_PROC;
+    if (tabella[i].stato != PRONTO) continue;
+    if (politica == 0) return i;
+    if (migliore < 0 || tabella[i].effettiva < tabella[migliore].effettiva) migliore = i;
+  }
+  return migliore;
+}
+
+/** Cede il processore al prescelto e ne restituisce i registri. Se nessuno è pronto, il processore dorme fino al prossimo scatto. */
+int* passa_ad_altri() {
+  int i = scegli();
+  while (i < 0) {
+    aspetta_interruzione();
+    scatto(-1);
+    i = scegli();
+  }
+  corrente = i;
+  tabella[i].stato = IN_CORSO;
+  attiva(&tabella[i]);
+  return tabella[i].regs;
+}
+
+// ==== Chiamate di sistema ====
+
+void dati_processo(struct Processo* p, int i, int* dove) {
+  int d[6];
+  if (i < 0 || i >= MAX_PROC) {
+    p->regs[10] = -1;
+    return;
+  }
+  struct Processo* q = &tabella[i];
+  d[0] = q->pid;
+  d[1] = q->padre;
+  d[2] = q->stato;
+  d[3] = q->effettiva;
+  d[4] = q->scatti;
+  d[5] = q->page_fault;
+  p->regs[10] = copia_a_utente(p, (char*)dove, (char*)d, 24) ? 0 : -1;
+}
+
+void attendi_figlio(struct Processo* p, char* dove) {
+  int figli = 0;
+  for (int i = 0; i < MAX_PROC; i++) {
+    struct Processo* q = &tabella[i];
+    if (q->stato == LIBERO || q->padre != p->pid) continue;
+    figli++;
+    if (q->stato == ZOMBIE) {
+      if (dove) copia_a_utente(p, dove, (char*)&q->codice, 4);
+      p->regs[10] = q->pid;
+      q->stato = LIBERO;
+      return;
+    }
+  }
+  if (!figli) {
+    p->regs[10] = -1;
+    return;
+  }
+  p->stato = ATTENDE_FIGLIO;
+  p->regs[32] -= 4;                              // al risveglio rifarà la stessa ecall
+}
+
+char* pagina_condivisa(struct Processo* p) {
+  int* voce = trova_voce(p->tabella, CONDIVISA, 1);
+  if (!voce) return NULL;
+  if ((*voce & PTE_V) == 0) {
+    int* nuova = prendi_pagina();
+    if (!nuova) return NULL;
+    *voce = voce_per(nuova, PTE_V | PTE_R | PTE_W | PTE_U | PTE_CONDIVISA);
+  }
+  return (char*)CONDIVISA;
+}
+
+void chiamata_sistema(int i) {
+  struct Processo* p = &tabella[i];
+  int n = p->regs[17];
+  int a = p->regs[10];
+  int b = p->regs[11];
+  int c = p->regs[12];
+  char nome[20];
+  char testo[64];
+  p->regs[32] += 4;                              // si riprende DOPO la ecall
+
+  if (n == 1) termina_processo(i, a);
+  else if (n == 2) scrivi_num(a);
+  else if (n == 3) scrivi_car(a);
+  else if (n == 4) {
+    char* s = (char*)a;
+    char x;
+    while (copia_da_utente(p, &x, s, 1) && x) {
+      scrivi_car(x);
+      s++;
+    }
+  } else if (n == 5) {
+    if (quanti_tasti) {
+      p->regs[10] = tasti[primo_tasto];
+      primo_tasto = (primo_tasto + 1) % N_TASTI;
+      quanti_tasti--;
+    } else {
+      p->stato = ATTENDE_TASTO;
+      p->regs[32] -= 4;
+    }
+  } else if (n == 10) p->regs[10] = duplica(p);
+  else if (n == 11) {
+    if (!testo_da_utente(p, nome, (char*)a, 20) || (b && !testo_da_utente(p, testo, (char*)b, 64))) p->regs[10] = -1;
+    else {
+      if (!b) testo[0] = 0;
+      if (carica_programma(p, nome, testo) < 0) p->regs[10] = -1;
+      else attiva(p);
+    }
+  } else if (n == 12) attendi_figlio(p, (char*)a);
+  else if (n == 13) p->stato = PRONTO;
+  else if (n == 14) {
+    if (a > 0) {
+      p->sveglia = scatti + a;
+      p->stato = DORME;
+    }
+  } else if (n == 15) p->regs[10] = p->pid;
+  else if (n == 16) {
+    int l = 0;
+    while (p->argomento[l]) l++;
+    if (l + 1 > b) l = b - 1;
+    if (l < 0 || !copia_a_utente(p, (char*)a, p->argomento, l + 1)) p->regs[10] = -1;
+    else p->regs[10] = l;
+  } else if (n == 17) {
+    if (a < 0 || a > 3) p->regs[10] = -1;
+    else {
+      p->priorita = a;
+      ricalcola_priorita(i);
+      p->regs[10] = 0;
+    }
+  } else if (n == 18) p->regs[10] = scatti;
+  else if (n == 19) {
+    int k = per_pid(a);
+    if (k < 0 || tabella[k].stato == ZOMBIE || a == 1) p->regs[10] = -1;
+    else {
+      p->regs[10] = 0;
+      termina_processo(k, -1);
+    }
+  } else if (n == 20) p->regs[10] = a < 0 ? -1 : crea_semaforo(p->pid, a);
+  else if (n == 21) {
+    if (semaforo_valido(a)) giu(i, a);
+    else p->regs[10] = -1;
+  } else if (n == 22) {
+    if (semaforo_valido(a)) {
+      p->regs[10] = 0;
+      su(i, a);
+    } else p->regs[10] = -1;
+  } else if (n == 23) p->regs[10] = (int)pagina_condivisa(p);
+  else if (n == 24) {
+    int vecchia = p->fine_heap;
+    if (a < 0 || a > MAX_HEAP || vecchia + a > p->fine_dati + MAX_HEAP) p->regs[10] = 0;
+    else {
+      p->fine_heap = vecchia + a;                // solo una promessa: le pagine arriveranno con i page fault
+      p->regs[10] = vecchia;
+    }
+  } else if (n == 30) p->regs[10] = testo_da_utente(p, nome, (char*)a, 20) ? apri_file(p, nome, b) : -1;
+  else if (n == 31 || n == 32) {
+    if (a < 0 || a >= MAX_APERTI || p->aperti[a].file < 0 || c < 0 || (p->aperti[a].modo == 0) != (n == 31)) p->regs[10] = -1;
+    else p->regs[10] = n == 31 ? leggi_file(p, &p->aperti[a], (char*)b, c) : scrivi_file(p, &p->aperti[a], (char*)b, c);
+  } else if (n == 33) {
+    if (a < 0 || a >= MAX_APERTI || p->aperti[a].file < 0) p->regs[10] = -1;
+    else {
+      p->aperti[a].file = -1;
+      p->regs[10] = 0;
+    }
+  } else if (n == 34) p->regs[10] = testo_da_utente(p, nome, (char*)a, 20) ? cancella_file(nome) : -1;
+  else if (n == 35) {
+    if (a < 0 || a >= MAX_FILE) p->regs[10] = -2;
+    else if (!directory[a].tipo) p->regs[10] = -1;
+    else p->regs[10] = copia_a_utente(p, (char*)b, directory[a].nome, 20) ? directory[a].dim : -1;
+  } else if (n == 36) dati_processo(p, a, (int*)b);
+  else if (n == 37) {
+    if (a < 0 || a > 2) p->regs[10] = -1;
+    else {
+      politica = a;
+      for (int k = 0; k < MAX_PROC; k++) ricalcola_priorita(k);
+      p->regs[10] = 0;
+    }
+  } else p->regs[10] = -1;
+}
+
+// ==== Il cuore: ogni trap passa di qui ====
+
+void uccidi_per_errore(int i, int causa, int valore) {
+  scrivi_testo("\n[");
+  scrivi_testo(tabella[i].nome);
+  scrivi_testo(", pid ");
+  scrivi_num(tabella[i].pid);
+  scrivi_testo(causa >= 12 ? ": accesso non permesso a 0x" : ": errore del processore, valore 0x");
+  scrivi_esa(valore);
+  scrivi_testo(libere == 0 ? ", memoria esaurita]\n" : "]\n");
+  termina_processo(i, -1);
+}
+
+int* trap_kernel() {
+  int causa = leggi_causa();
+  int valore = leggi_valore();
+  struct Processo* p = &tabella[corrente];
+  if (causa < 0) {                               // bit alto acceso: è un'interruzione, cioè il timer
+    scatto(corrente);
+    p->stato = PRONTO;                           // prelazione
+  } else if (causa == 8) chiamata_sistema(corrente);
+  else if (causa == 12 || causa == 13 || causa == 15) {
+    p->page_fault++;
+    if (!gestisci_pagina(p, valore, causa == 15)) uccidi_per_errore(corrente, causa, valore);
+    else attiva(p);
+  } else uccidi_per_errore(corrente, causa, valore);
+
+  if (p->stato == IN_CORSO) {
+    if (politica == 0) return p->regs;
+    // Con le priorità, chi è appena stato svegliato può valere più di chi sta girando.
+    int altro = scegli();
+    if (altro < 0 || tabella[altro].effettiva >= p->effettiva) return p->regs;
+    p->stato = PRONTO;
+  }
+  return passa_ad_altri();
+}
+
+int* avvia() {
+  for (int s = 0; s < 8; s++) disco(SETTORE_FAT + s, (char*)&fat[s * 128], 1);
+  for (int s = 0; s < 2; s++) disco(SETTORE_DIR + s, (char*)&directory[s * 16], 1);
+  int i = nuovo_processo();
+  struct Processo* p = &tabella[i];
+  p->padre = 0;
+  p->priorita = 1;                               // la shell deve rispondere subito
+  p->effettiva = 1;
+  if (carica_programma(p, "shell", "") < 0) panico("manca il programma shell");
+  p->stato = PRONTO;
+  corrente = i;
+  programma_timer();
+  return passa_ad_altri();
+}
