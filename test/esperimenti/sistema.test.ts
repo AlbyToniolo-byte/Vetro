@@ -97,3 +97,14 @@ test('produttore: il produttore non va mai più di 4 valori avanti, la somma è 
   assert.equal(massimo, 4);
   assert.match(p[1]!.uscita!, /somma 650/);
 });
+
+test('cambio di contesto: stesso lavoro, poche istruzioni in più, molti cicli in più, quasi tutti per i miss', () => {
+  const [, raro, spesso] = eseguiSistema(e('so-cambio-contesto')), a = raro!.tempi!.contatori, b = spesso!.tempi!.contatori;
+  const somme = (t: string) => t.match(/^\d+$/gm);
+  assert.equal(somme(raro!.uscita!)!.length, 2); assert.deepEqual(somme(spesso!.uscita!), somme(raro!.uscita!));
+  for (const [atteso, misurato] of [[2_160_000, a.cicli], [100_000, a.stalli.cacheIstr], [410_000, a.stalli.cacheDati], [3_360_000, b.cicli], [490_000, b.stalli.cacheIstr], [965_000, b.stalli.cacheDati],
+    [1_340_000, a.istruzioni], [1_500_000, b.istruzioni], [1.61, a.cicli / a.istruzioni], [2.24, b.cicli / b.istruzioni],
+    [390, (b.istruzioni - a.istruzioni) / 400], [3000, (b.cicli - a.cicli) / 400]] as const) assert.ok(vicino(atteso, misurato), `${atteso} contro ${misurato}`);
+  const miss = (c: typeof a) => c.stalli.cacheIstr + c.stalli.cacheDati;
+  assert.ok(miss(b) - miss(a) > 0.7 * (b.cicli - a.cicli), 'il costo in più deve venire soprattutto dalle cache');
+});

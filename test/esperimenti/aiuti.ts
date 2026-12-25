@@ -6,7 +6,7 @@ import { NESSUNA } from '../../src/contratti/ir.ts';
 import { CONFIG_TEMPI } from '../../src/contratti/tempi.ts';
 import type { ConfigTempi, Contatori, StatoCache } from '../../src/contratti/tempi.ts';
 import { confronta, Motore } from '../../src/motore/motore.ts';
-import type { RigaConfronto } from '../../src/motore/protocollo.ts';
+import type { RigaConfronto, Vista } from '../../src/motore/protocollo.ts';
 import { MotoreSistema } from '../../src/so/motore-sistema.ts';
 import type { VistaSistema } from '../../src/so/vista.ts';
 
@@ -16,7 +16,7 @@ export interface Misura {
   stalli: Contatori['stalli']; salti: number; sbagliati: number;
   cacheD: StatoCache; cacheI: StatoCache;
 }
-export interface PassoEseguito { azione: Azione; misura?: Misura; righe?: RigaConfronto[]; uscita?: string; sistema?: VistaSistema }
+export interface PassoEseguito { azione: Azione; misura?: Misura; righe?: RigaConfronto[]; uscita?: string; sistema?: VistaSistema; tempi?: NonNullable<Vista['tempi']> }
 
 /** Un programma singolo, eseguito fino in fondo con la configurazione del passo. */
 export function eseguiProgramma(a: Programma): Misura & { righe?: RigaConfronto[] } {
@@ -56,8 +56,10 @@ export function eseguiSistema(e: Esperimento): PassoEseguito[] {
   passoShell(s, ''); // il prompt iniziale
   return e.passi.map(p => {
     // Come il pannello: la riga arriva senza a capo, che si aggiunge qui; Ctrl+C va così com'è.
+    if (p.azione.k === 'comando' && p.azione.misura) s.misura(true);
     const uscita = p.azione.k === 'comando' ? passoShell(s, p.azione.testo === '\x03' ? p.azione.testo : p.azione.testo + '\n') : undefined;
-    return { azione: p.azione, uscita, sistema: s.sistema() };
+    const t = s.vista(false).tempi;
+    return { azione: p.azione, uscita, sistema: s.sistema(), ...(t && { tempi: structuredClone(t) }) };
   });
 }
 

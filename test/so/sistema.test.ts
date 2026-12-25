@@ -165,6 +165,10 @@ test('la misura dei tempi sotto il sistema operativo non cambia nulla e si può 
   while (a.m.istruzioni < b.m.istruzioni) a.passo(); while (b.m.istruzioni < a.m.istruzioni) b.passo();
   assert.deepEqual(stato(a), stato(b));
   const t = b.vista(false).tempi!; assert.ok(t.contatori.cicli > t.contatori.istruzioni && t.contatori.stalli.trap > 0);
+  // Finito il programma nessuno lavora: i contatori devono restare fermi.
+  const f = acceso(); f.misura(true); comando(f, ''); f.ingresso('ls\n'); for (let i = 0; i < 200; i++) f.esegui(50, 100_000);
+  const fermi = f.vista(false).tempi!.contatori.cicli; assert.ok(fermi > 1000); for (let i = 0; i < 50; i++) f.esegui(50, 100_000);
+  assert.equal(f.vista(false).tempi!.contatori.cicli, fermi);
   const prima = structuredClone(t.contatori); b.avanti('istruzione'); b.indietro('istruzione');
   assert.deepEqual(b.vista(false).tempi!.contatori, prima);
   b.misura(false); assert.equal(b.vista(false).tempi, null);

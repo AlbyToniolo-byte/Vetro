@@ -148,7 +148,12 @@ function mostraMisura(si: boolean): void {
   ridisegna();
 }
 function agisci(a: Azione): void {
-  if (a.k === 'comando') { cambiaModo(true); chiedi({ t: 'ingresso', testo: a.testo === '\x03' ? a.testo : a.testo + '\n' }); corri(); return; }
+  if (a.k === 'comando') {
+    cambiaModo(true);
+    if (a.misura) { cambiaTempi(CONFIG_TEMPI); rifaiPannelliTempi(); chiedi({ t: 'misura', attiva: true }); apriScheda(a.misura); mostraMisura(true); }
+    chiedi({ t: 'ingresso', testo: a.testo === '\x03' ? a.testo : a.testo + '\n' });
+    corri(); return;
+  }
   cambiaModo(false);
   mio = a.sorgente; ricorda(mio); descrivi(); editor.metti(mio);
   opzioni = { ...NESSUNA, ...a.ottimizzazioni };

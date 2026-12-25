@@ -53,10 +53,11 @@ export class Motore {
   ingresso(testo: string): void { this.ingressi.push({ a: this.m.istruzioni, testo }); this.m.metti(testo); }
   get viva(): boolean { return this.m.esito !== 'spenta' && this.m.esito !== 'guasto'; }
 
+  protected osserva(e: Evento): void { this.tempi?.osserva(e); }
   /** Una istruzione, osservata dal modello dei tempi e dalla pila delle chiamate. */
   passo(): Evento {
     const e = this.ultimo = this.m.passo(), i = e.istr;
-    this.tempi?.osserva(e);
+    this.osserva(e);
     if (!e.trap) {
       if ((i.m === 'jal' || i.m === 'jalr') && i.rd === 1) this.pila.push({ ritorno: e.pc + 4, da: e.pc });
       else if (i.m === 'jalr' && i.rd === 0 && i.rs1 === 1) this.pila.pop();

@@ -146,4 +146,28 @@ export const ESPERIMENTI_SISTEMA: Esperimento[] = [
     { domanda: 'Perché il produttore non può andare più di quattro valori avanti?', risposta: 'Ogni valore occupa un posto e vuoti parte da 4. Il produttore si ferma quando i posti sono finiti.' },
   ],
 },
+{
+  id: 'so-cambio-contesto', titolo: 'Quanto costa un cambio di contesto', materia: 'Sistemi operativi',
+  domanda: 'Due processi rileggono 200 volte ciascuno un proprio array di 768 byte. Nella seconda prova ognuno cede il processore dopo ogni lettura completa, circa 400 volte in tutto. Il lavoro utile è lo stesso: di quanto crescono le istruzioni? E i cicli?',
+  passi: [
+    politica(0, A_TURNO, 'Nell\'intestazione del pannello Processi compare «a turno».'),
+    { testo: 'Lascia che sia solo il timer ad alternare i due processi. I contatori partono da zero con il comando e si fermano quando nessuno lavora.', bottone: 'Avvia cambi',
+      azione: { k: 'comando', testo: 'cambi', misura: 'pipeline' },
+      guarda: 'Aspetta che ricompaia il prompt, poi leggi la scheda Pipeline: circa 2 160 000 cicli, cioè 1,61 per istruzione. I cicli persi per miss sono circa 100 000 sulle istruzioni e 410 000 sui dati.' },
+    { testo: 'Ora ogni processo cede il processore dopo ogni lettura dell\'array.', bottone: 'Avvia cambi spesso',
+      azione: { k: 'comando', testo: 'cambi spesso', misura: 'pipeline' },
+      guarda: 'I cicli salgono a circa 3 360 000, cioè 2,24 per istruzione. I persi per miss diventano circa 490 000 sulle istruzioni e 965 000 sui dati. Le due somme stampate sono identiche a prima.' },
+  ],
+  perche: [
+    'Il costo diretto è il codice del kernel. A ogni cambio la trap salva i registri del processo, lo scheduler sceglie il successivo, si cambia tabella delle pagine e si ricaricano altri registri. Le istruzioni passano da circa 1 340 000 a 1 500 000: circa 390 in più per ogni cessione, il 12% del totale.',
+    'I cicli però crescono del 56%, circa 3 000 in più per ogni cessione. La differenza è il costo indiretto. La cache dati è di 1024 byte: l\'array di un processo ci sta, due array insieme no. Quando un processo riprende, trova la cache piena dei dati dell\'altro e del kernel, e deve ricaricare i suoi dalla RAM. Lo stesso succede alla cache istruzioni, che il codice del kernel svuota ogni volta.',
+    'Per questo il quanto di tempo non può essere troppo corto. Un quanto breve dà risposte più pronte, ma spende più tempo a cambiare processo e a riscaldare le cache. Con il solo timer, che scatta ogni 20 000 istruzioni, il costo si distribuisce su molto lavoro utile.',
+    'Nei processori reali si aggiunge la TLB, la piccola memoria delle traduzioni, che dopo un cambio di tabella va svuotata o divisa per processo. Vetro la svuota, ma il suo modello dei tempi non ne conta il costo.',
+  ],
+  verifica: [
+    { domanda: 'Che differenza c\'è tra costo diretto e indiretto di un cambio di contesto?', risposta: 'Il costo diretto è il tempo per salvare e ripristinare lo stato e scegliere il processo. Il costo indiretto è il rallentamento successivo, perché cache e TLB contengono dati di altri.' },
+    { domanda: 'Perché un quanto molto corto riduce il lavoro utile?', risposta: 'Il costo di ogni cambio è quasi fisso: più cambi ci sono a parità di lavoro, più grande è la parte di tempo spesa nel kernel e nei miss.' },
+    { domanda: 'Se i due array fossero di 64 byte, il costo indiretto sui dati cambierebbe?', risposta: 'Sì, calerebbe: a ogni ripresa ci sarebbero al più 4 linee dell\'array da ricaricare invece di 48. Resterebbe il costo diretto.' },
+  ],
+},
 ];

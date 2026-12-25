@@ -1,0 +1,26 @@
+// Due processi rileggono 200 volte ciascuno un proprio array di 768 byte: da solo sta nella cache, in due no.
+// Con 'cambi spesso' ognuno cede il processore dopo ogni lettura completa. Il lavoro utile è identico.
+const int N = 192;
+int dati[N];
+
+int main() {
+  char modo[16];
+  argomento(modo, 16);
+  int spesso = uguali(modo, "spesso");
+  for (int k = 0; k < 2; k++) {
+    if (fork() == 0) {
+      for (int i = 0; i < N; i++) dati[i] = i;
+      int somma = 0;
+      for (int giro = 0; giro < 200; giro++) {
+        for (int i = 0; i < N; i++) somma += dati[i];
+        if (spesso) cedi();
+      }
+      stampa(somma);
+      stampa_car('\n');
+      return 0;
+    }
+  }
+  while (attendi(NULL) != -1) {
+  }
+  return 0;
+}

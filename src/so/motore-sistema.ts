@@ -1,6 +1,7 @@
 // Il motore quando gira il sistema operativo: sceglie quale codice mostrare e legge le strutture del kernel dalla RAM.
 import type { Tipo } from '../contratti/lingua.ts';
 import { dimTipo } from '../contratti/lingua.ts';
+import type { Evento } from '../contratti/macchina.ts';
 import { RAM_BASE } from '../contratti/macchina.ts';
 import { Macchina } from '../cpu/macchina.ts';
 import { indirizzoDiRiga, Motore } from '../motore/motore.ts';
@@ -42,8 +43,15 @@ export class MotoreSistema extends Motore {
     super.azzera();
     if (this.misuraDa !== null) this.misura(true);
   }
+  private inattivo = false;
+  /** Tra una wfi e la mret che rimette al lavoro un processo il kernel aspetta e basta: quel tempo non è lavoro e non si conta. */
+  protected override osserva(e: Evento): void {
+    if (!this.inattivo) this.tempi?.osserva(e);
+    if (e.istr.m === 'wfi') this.inattivo = true; else if (e.istr.m === 'mret') this.inattivo = false;
+  }
   /** Da adesso ogni istruzione passa anche dal modello dei tempi: circa venti volte più lento, quindi a richiesta. */
   override misura(attiva: boolean): void {
+    this.inattivo = false;
     this.misuraDa = attiva ? this.m.istruzioni : null;
     this.tempi = attiva ? creaTempi(this.config) : null;
   }
@@ -101,7 +109,7 @@ export class MotoreSistema extends Motore {
   protected override percorri(n: number): void {
     const misura = this.rimisura(n), veloce = misura ? this.misuraDa! : n - 1;
     while (this.m.istruzioni < veloce && this.viva) this.m.esegui(Math.min(veloce, this.ridaiIngressi()) - this.m.istruzioni);
-    if (misura) this.tempi = creaTempi(this.config);
+    if (misura) { this.tempi = creaTempi(this.config); this.inattivo = false; }
     // L'ultimo passo con l'evento, così l'interfaccia può raccontarlo.
     while (this.m.istruzioni < n && this.viva) this.passoConIngressi();
     this.ridaiIngressi();

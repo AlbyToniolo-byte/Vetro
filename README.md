@@ -92,7 +92,7 @@ Funzioni predefinite per ogni programma: `stampa(int)`, `stampa_car(int)`, `stam
 
 - Il kernel gira in modo macchina e i processi in modo utente con Sv32: manca il modo supervisore di un RISC-V vero.
 - La pipeline è un modello guidato dagli eventi già avvenuti: non mostra le istruzioni prelevate per sbaglio dopo un salto, ne conta i cicli persi.
-- Con il sistema operativo il modello dei tempi si accende a richiesta, con «Pipeline e cache», e misura da quel momento: rallenta l'esecuzione di circa venti volte.
+- Con il sistema operativo il modello dei tempi si accende a richiesta, con «Pipeline e cache», e misura da quel momento. I periodi in cui nessun processo lavora non si contano. Rallenta l'esecuzione di circa venti volte.
 - L'ereditarietà della priorità vale per i semafori creati con valore 1, usati come mutex: un semaforo che conta non ha un possessore.
 - I file scritti dalla shell e il tuo sorgente restano salvati in questo browser. I programmi del disco invece sono ricompilati a ogni avvio.
 - Nel sistema operativo i punti di arresto valgono per il codice mostrato nel momento in cui li metti.

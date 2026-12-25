@@ -131,7 +131,7 @@ export function pannelloPipeline(config: ConfigTempi, cambia: (c: ConfigTempi) =
       ...u.stalli.filter(s => s.cicli > 0).map(s => `aspetta ${s.cicli} ${s.cicli === 1 ? 'ciclo' : 'cicli'}: ${NOME_STALLO[s.causa]}`),
       ...u.inoltri.map(i => `riceve ${NOMI_REG[i.reg]} per inoltro ${i.percorso}, senza aspettare la scrittura`)].join('; ').replace(/^./, x => x.toUpperCase()) || 'L\'ultima istruzione scorre senza fermarsi.';
     const k = t.contatori, voce = (a: string, b: string) => [h('dt', {}, a), h('dd', {}, b)];
-    conti.replaceChildren(...voce('Cicli', numero(k.cicli)), ...voce('Cicli per istruzione', k.istruzioni ? (k.cicli / k.istruzioni).toFixed(2).replace('.', ',') : '0'),
+    conti.replaceChildren(...voce('Istruzioni', numero(k.istruzioni)), ...voce('Cicli', numero(k.cicli)), ...voce('Cicli per istruzione', k.istruzioni ? (k.cicli / k.istruzioni).toFixed(2).replace('.', ',') : '0'),
       ...voce('Salti sbagliati', `${numero(k.saltiSbagliati)} su ${numero(k.salti)}`),
       ...(Object.entries(k.stalli) as [CausaStallo, number][]).filter(x => x[1]).flatMap(([a, n]) => voce(`Persi per ${NOME_STALLO[a]}`, numero(n))));
   } };
