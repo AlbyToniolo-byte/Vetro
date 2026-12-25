@@ -8,7 +8,7 @@
 import type { Blocco, FineIR, FunzioneIR, IstrIR, OpIR, Operando, Opzioni, Vreg } from '../contratti/ir.ts';
 import { C, V, testoIR } from '../contratti/ir.ts';
 import type { Pos } from '../contratti/lingua.ts';
-import { conOperandi, definito, successori, usi, viviInUscita } from './analisi.ts';
+import { conOperandi, definito, successori, usi } from './analisi.ts';
 
 type Bin = Extract<IstrIR, { k: 'bin' }>;
 type Memoria = Extract<IstrIR, { k: 'carica' | 'salva' }>;
@@ -240,6 +240,12 @@ function semplificaFine(f: FineIR): FineIR {
 interface Voce { tiene: Operando; dipende: Vreg[]; memoria: boolean } // tiene: registro (o costante) che conserva il valore
 type Disponibili = Map<string, Voce>;
 
+/**
+ * Un indirizzo costante appartiene a un dispositivo (console, timer, disco): leggerlo due volte può dare due valori,
+ * e la lettura stessa può avere effetti. Come `volatile` in C, questi accessi non si uniscono e non si tolgono.
+ */
+const dispositivo = (base: Operando): boolean => base.k === 'c';
+
 const rep = (o: Operando): string => (o.k === 'v' ? `%${o.v}` : `${o.c}`);
 const chiaveCarica = (dim: 1 | 4, base: Operando, offset: number): string => `load${dim}[${rep(base)}+${offset}]`;
 
@@ -253,7 +259,7 @@ function espressione(i: IstrIR): { chiave: string; dipende: Vreg[]; memoria: boo
     }
     case 'indLocale': return { chiave: `&slot${i.slot}`, dipende: [], memoria: false };
     case 'indGlobale': return { chiave: `&${i.nome}`, dipende: [], memoria: false };
-    case 'carica': return { chiave: chiaveCarica(i.dim, i.base, i.offset), dipende: usi(i), memoria: true };
+    case 'carica': return dispositivo(i.base) ? null : { chiave: chiaveCarica(i.dim, i.base, i.offset), dipende: usi(i), memoria: true };
     default: return null;
   }
 }
@@ -273,7 +279,7 @@ function passoCse(i: IstrIR, st: Disponibili): void {
     // la carica estende con zeri e un valore più grande verrebbe troncato.
     const valoreNoto = i.dim === 4 || (i.val.k === 'c' && i.val.c >= 0 && i.val.c <= 255);
     const indirizzoNonVal = !(i.val.k === 'v' && i.base.k === 'v' && i.val.v === i.base.v);
-    if (valoreNoto && indirizzoNonVal) {
+    if (valoreNoto && indirizzoNonVal && !dispositivo(i.base)) {
       st.set(chiaveCarica(i.dim, i.base, i.offset), { tiene: i.val, dipende: i.base.k === 'v' ? [i.base.v] : [], memoria: true });
     }
     return;
@@ -356,62 +362,70 @@ export function sottoespressioniComuni(f: FunzioneIR): FunzioneIR {
 // ---------------------------------------------------------------------------------------------
 // Codice morto
 
-const SENZA_EFFETTI = (i: IstrIR): boolean => i.k === 'bin' || i.k === 'copia' || i.k === 'carica' || i.k === 'indLocale' || i.k === 'indGlobale';
+const SENZA_EFFETTI = (i: IstrIR): boolean => i.k === 'bin' || i.k === 'copia' || (i.k === 'carica' && !dispositivo(i.base)) || i.k === 'indLocale' || i.k === 'indGlobale';
 
 /**
  * Elimina ciò che non ha effetti e non è letto, poi blocchi irraggiungibili, salti a salti e blocchi fusi.
- * Idea: ripetere le quattro operazioni finché la forma non cambia più, perché ognuna apre le strade delle altre.
+ * Idea: ripetere le quattro operazioni finché non cambiano più. Un giro cambia la forma e apre strade agli altri:
+ * un ramo che diventa salto rende morti i calcoli che guidavano la sua condizione. Il ciclo si ferma quando
+ * un giro non cambia nulla (ogni giro che cambia riduce istruzioni, blocchi o salti: la terminazione è certa).
  */
 export function togliCodiceMorto(f: FunzioneIR): FunzioneIR {
   let cur = f;
-  for (let giro = 0; giro < 100; giro++) {
-    const prima = firma(cur);
-    cur = unGiroMorto(cur);
-    if (firma(cur) === prima) break;
+  for (let giro = 0; giro < 1000; giro++) {
+    const nuovo = unGiroMorto(cur);
+    if (nuovo === cur) break;
+    cur = nuovo;
   }
   return cur;
 }
 
-function unGiroMorto(f: FunzioneIR): FunzioneIR {
-  const entrata = f.blocchi[0]!.id;
-  // 1. Thread dei salti: un blocco senza istruzioni che salta altrove si attraversa. Un ciclo di salti vuoti si lascia com'è.
-  const mappa = new Map<number, Blocco>(f.blocchi.map((b): [number, Blocco] => [b.id, b]));
-  const risolvi = (id: number): number => {
+/** Dove porta un salto: attraversa i blocchi vuoti che saltano altrove. Un ciclo di salti vuoti si lascia com'è. */
+function creaRisolvi(per: Map<number, Blocco>): (id: number) => number {
+  return (id: number): number => {
     const visti = new Set<number>();
     let cur = id;
     for (;;) {
-      const b = mappa.get(cur);
+      const b = per.get(cur);
       if (!b || b.istr.length > 0 || b.fine.k !== 'salta') return cur;
       if (visti.has(cur)) return id;
       visti.add(cur);
       cur = b.fine.a;
     }
   };
-  const conFine = (b: Blocco): Blocco => {
-    const x = b.fine;
-    if (x.k === 'salta') {
-      const a = risolvi(x.a);
-      return a === x.a ? b : { ...b, fine: { ...x, a } };
-    }
-    if (x.k === 'ramifica') {
-      const vero = risolvi(x.vero), falso = risolvi(x.falso);
-      // Entrambe le uscite nello stesso posto: il ramo non decide nulla.
-      if (vero === falso) return { ...b, fine: { id: x.id, pos: x.pos, k: 'salta', a: vero } };
-      return vero === x.vero && falso === x.falso ? b : { ...b, fine: { ...x, vero, falso } };
-    }
-    return b;
-  };
-  let blocchi = f.blocchi.map(conFine);
+}
+
+/** Thread dei salti sulle uscite di un blocco; un ramo con due uscite uguali diventa un salto. Restituisce b se nulla cambia. */
+function sistemaFine(b: Blocco, risolvi: (id: number) => number): Blocco {
+  const x = b.fine;
+  if (x.k === 'salta') {
+    const a = risolvi(x.a);
+    return a === x.a ? b : { ...b, fine: { ...x, a } };
+  }
+  if (x.k === 'ramifica') {
+    const vero = risolvi(x.vero), falso = risolvi(x.falso);
+    if (vero === falso) return { ...b, fine: { id: x.id, pos: x.pos, k: 'salta', a: vero } };
+    return vero === x.vero && falso === x.falso ? b : { ...b, fine: { ...x, vero, falso } };
+  }
+  return b;
+}
+
+function unGiroMorto(f: FunzioneIR): FunzioneIR {
+  const entrata = f.blocchi[0]!.id;
+  // 1. Thread dei salti.
+  const per = new Map<number, Blocco>(f.blocchi.map((b): [number, Blocco] => [b.id, b]));
+  const risolvi = creaRisolvi(per);
+  let blocchi = f.blocchi.map(b => sistemaFine(b, risolvi));
 
   // 2. Blocchi irraggiungibili dall'ingresso (l'ingresso resta sempre, anche se nessuno vi salta).
   const vivi = new Set<number>();
   const pila = [entrata];
-  const per = new Map<number, Blocco>(blocchi.map((b): [number, Blocco] => [b.id, b]));
+  const adesso = new Map<number, Blocco>(blocchi.map((b): [number, Blocco] => [b.id, b]));
   while (pila.length > 0) {
     const id = pila.pop()!;
     if (vivi.has(id)) continue;
     vivi.add(id);
-    for (const s of successori(per.get(id)!.fine)) pila.push(s);
+    for (const s of successori(adesso.get(id)!.fine)) pila.push(s);
   }
   blocchi = blocchi.filter(b => vivi.has(b.id));
 
@@ -434,48 +448,35 @@ function unGiroMorto(f: FunzioneIR): FunzioneIR {
     }
   }
 
-  // 4. Istruzioni morte. Idea: passate all'indietro sui blocchi, nell'ordine inverso, con i vivi in uscita presi
-  // dai successori già aggiornati. Così una catena di calcoli morti che attraversa più blocchi si smonta in poche
-  // passate, invece di un blocco per giro. I vivi usati sono sovrastime: togliere istruzioni può solo ridurli,
-  // quindi togliere con una sovrastima è sicuro. Si ferma quando una passata non toglie più nulla.
-  const esce = viviInUscita({ ...f, blocchi });
-  const entra = new Map<number, Set<Vreg>>();
-  for (const b of blocchi) entra.set(b.id, passaIndietro(b, esce.get(b.id)!, false).entra);
-  for (let cambiato = true; cambiato;) {
-    cambiato = false;
-    for (let n = blocchi.length - 1; n >= 0; n--) {
-      const b = blocchi[n]!;
-      const uscita = new Set<Vreg>();
-      for (const s of successori(b.fine)) for (const v of entra.get(s)!) uscita.add(v);
-      const r = passaIndietro(b, uscita, true);
-      if (!uguali(entra.get(b.id)!, r.entra)) cambiato = true;
-      entra.set(b.id, r.entra);
-      if (r.blocco !== b) {
-        if (r.blocco.istr.length !== b.istr.length) cambiato = true;
-        blocchi[n] = r.blocco;
-      }
-    }
-  }
-  return { ...f, blocchi };
+  // 4. Istruzioni morte, con thread dei salti fatto strada facendo (vedi eliminaMorte).
+  blocchi = eliminaMorte(blocchi, f.nVreg);
+
+  const cambiato = blocchi.length !== f.blocchi.length || blocchi.some((b, n) => b !== f.blocchi[n]);
+  return cambiato ? { ...f, blocchi } : f;
 }
 
+// Vivi come bitset: un Uint32Array con un bit per registro virtuale. Molto più leggero di un Set quando i registri sono migliaia.
+const metti = (s: Uint32Array, v: number): void => { s[v >>> 5]! |= 1 << (v & 31); };
+const via = (s: Uint32Array, v: number): void => { s[v >>> 5]! &= ~(1 << (v & 31)); };
+const ha = (s: Uint32Array, v: number): boolean => (s[v >>> 5]! & (1 << (v & 31))) !== 0;
+const uguali = (a: Uint32Array, b: Uint32Array): boolean => a.every((x, n) => x === b[n]);
+
 /**
- * Una passata all'indietro di un blocco con i vivi in uscita `uscita`. Se `togli`, toglie le istruzioni morte
- * (senza effetti e con destinazione non viva) e le auto-copie. Restituisce il blocco e i vivi in ingresso.
+ * Una passata all'indietro di un blocco con i vivi in uscita `vivo` (array nuovo, modificabile). Se `togli`,
+ * toglie le istruzioni morte e le auto-copie. Restituisce il blocco e i vivi in ingresso.
  */
-function passaIndietro(b: Blocco, uscita: Set<Vreg>, togli: boolean): { blocco: Blocco; entra: Set<Vreg> } {
-  const vivo = new Set<Vreg>(uscita);
-  for (const v of usi(b.fine)) vivo.add(v);
+function passaIndietro(b: Blocco, vivo: Uint32Array, togli: boolean): { blocco: Blocco; entra: Uint32Array } {
+  for (const v of usi(b.fine)) metti(vivo, v);
   const istr: IstrIR[] = [];
   for (let n = b.istr.length - 1; n >= 0; n--) {
     let i = b.istr[n]!;
     // Una chiamata resta sempre; se il risultato non serve, dst diventa null.
-    if ((i.k === 'chiama' || i.k === 'sistema') && i.dst !== null && !vivo.has(i.dst)) i = { ...i, dst: null };
+    if ((i.k === 'chiama' || i.k === 'sistema') && i.dst !== null && !ha(vivo, i.dst)) i = { ...i, dst: null };
     const d = definito(i);
     const autocopia = i.k === 'copia' && i.a.k === 'v' && i.a.v === i.dst;
-    if (togli && (autocopia || (d !== null && !vivo.has(d) && SENZA_EFFETTI(i)))) continue;
-    if (d !== null) vivo.delete(d);
-    for (const v of usi(i)) vivo.add(v);
+    if (togli && (autocopia || (d !== null && !ha(vivo, d) && SENZA_EFFETTI(i)))) continue;
+    if (d !== null) via(vivo, d);
+    for (const v of usi(i)) metti(vivo, v);
     istr.push(i);
   }
   istr.reverse();
@@ -483,7 +484,53 @@ function passaIndietro(b: Blocco, uscita: Set<Vreg>, togli: boolean): { blocco: 
   return { blocco: cambiato ? { ...b, istr } : b, entra: vivo };
 }
 
-const uguali = (a: Set<Vreg>, b: Set<Vreg>): boolean => a.size === b.size && [...a].every(v => b.has(v));
+/**
+ * Toglie le istruzioni morte e fa il thread dei salti nello stesso giro. Idea: prima i vivi esatti del programma
+ * attuale (punto fisso all'indietro, senza rimuovere nulla). Poi passate all'indietro: ogni blocco si sistema
+ * (thread dei salti) e si ripulisce con i vivi dei successori già aggiornati. Un ramo che diventa salto lascia
+ * morti i calcoli che guidavano la sua condizione, e questi si tolgono nella stessa passata: una catena lunga si
+ * smonta in poche passate invece di un blocco per giro. I vivi usati sono sovrastime: togliere può solo ridurli,
+ * quindi togliere con loro è sicuro.
+ */
+function eliminaMorte(blocchi: Blocco[], nVreg: number): Blocco[] {
+  const W = Math.max(1, Math.ceil(nVreg / 32));
+  const entra = new Map<number, Uint32Array>(blocchi.map((b): [number, Uint32Array] => [b.id, new Uint32Array(W)]));
+  const uscitaDi = (b: Blocco): Uint32Array => {
+    const u = new Uint32Array(W);
+    for (const s of successori(b.fine)) {
+      const e = entra.get(s)!;
+      for (let w = 0; w < W; w++) u[w]! |= e[w]!;
+    }
+    return u;
+  };
+  for (let cambiato = true; cambiato;) {
+    cambiato = false;
+    for (let n = blocchi.length - 1; n >= 0; n--) {
+      const b = blocchi[n]!;
+      const nuovo = passaIndietro(b, uscitaDi(b), false).entra;
+      if (!uguali(entra.get(b.id)!, nuovo)) { entra.set(b.id, nuovo); cambiato = true; }
+    }
+  }
+  const out = blocchi.slice();
+  const per = new Map<number, Blocco>(out.map((b): [number, Blocco] => [b.id, b]));
+  const risolvi = creaRisolvi(per);
+  for (let cambiato = true; cambiato;) {
+    cambiato = false;
+    for (let n = out.length - 1; n >= 0; n--) {
+      const prima = out[n]!;
+      const b = sistemaFine(prima, risolvi);
+      if (b !== prima) cambiato = true;
+      const r = passaIndietro(b, uscitaDi(b), true);
+      if (!uguali(entra.get(b.id)!, r.entra)) { entra.set(b.id, r.entra); cambiato = true; }
+      if (r.blocco !== prima) {
+        if (r.blocco.istr.length !== prima.istr.length) cambiato = true;
+        out[n] = r.blocco;
+        per.set(r.blocco.id, r.blocco);
+      }
+    }
+  }
+  return out;
+}
 
 // ---------------------------------------------------------------------------------------------
 

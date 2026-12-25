@@ -39,6 +39,7 @@ Operatori e precedenze come in C: `= += -= *= /= %= &= |= ^= <<= >>=`, `?:`, `||
 - Aritmetica modulo 2^32 con segno. `x / 0` = -1, `x % 0` = x, `MIN / -1` = MIN, `MIN % -1` = 0. Gli scorrimenti usano i 5 bit bassi; `>>` è aritmetico.
 - Valutazione rigorosamente da sinistra a destra, argomenti compresi. Il valore di una variabile si fissa quando la si legge: in `x + (x = 3)` il primo operando è il vecchio x.
 - `a = b`: prima l'indirizzo di `a`, poi `b`, poi la scrittura. `a op= b`: indirizzo di `a`, lettura di `a`, valore di `b`, calcolo, scrittura. L'indirizzo si calcola una volta sola.
+- Un accesso a un indirizzo scritto come costante, `*(int*)0x10000000`, è un accesso a un dispositivo: avviene sempre, nell'ordine scritto, qualunque ottimizzazione sia attiva.
 - `return` mancante in una funzione non void: restituisce 0. `return` in `main` = codice di uscita.
 - Restano indefiniti: accessi fuori dagli oggetti e lettura di locali non inizializzate.
 
