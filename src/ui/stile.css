@@ -20,7 +20,7 @@ h2, h3 { font-size: 14px; font-weight: 700; font-variation-settings: 'CASL' .6; 
 button, select, input, textarea { font: inherit; color: inherit; }
 button, select, input[type=text] { background: var(--lastra); border: 1px solid var(--taglio); border-radius: 3px; padding: 5px 10px; min-height: 32px; }
 button { cursor: pointer; }
-button:hover:not(:disabled) { background: var(--velo-puntato); }
+button:hover:not(:disabled, [aria-pressed=true]) { background: var(--velo-puntato); }
 button:disabled { opacity: .45; cursor: default; }
 button[aria-pressed=true] { background: var(--taglio); color: var(--lastra); }
 button.primario { background: var(--raggio); border-color: var(--raggio); color: var(--scritta-raggio); font-weight: 700; min-width: 86px; }
@@ -47,7 +47,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0
 .linguette { display: none; }
 
 /* Le lastre: distanziate, perché nello spazio tra l'una e l'altra passa il raggio. */
-.percorso { position: relative; flex: 1.55; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, .82fr) minmax(0, 1fr) minmax(0, 1.16fr) 306px; gap: 30px; }
+.percorso { position: relative; flex: 1.55; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, .75fr) minmax(0, .97fr) minmax(0, 1.13fr) 306px; gap: 24px; }
 .lastra { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--lastra); border-left: 5px solid var(--taglio); border-radius: 2px 0 0 2px; }
 .lastra > header, .macchina > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 34px; padding: 2px 6px 2px 10px; }
 .lastra > header select { min-height: 26px; padding: 0 4px; font-size: 13px; min-width: 0; flex-shrink: 1; }
@@ -56,7 +56,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0
 .raggio path { fill: var(--raggio); opacity: .42; }
 
 .righe { padding-bottom: 40px; }
-.r { height: var(--riga); line-height: var(--riga); white-space: pre; padding: 0 8px 0 calc(10px + var(--prof, 0) * 11px); display: flex; gap: 10px; min-width: max-content; }
+.r { height: var(--riga); line-height: var(--riga); white-space: pre; padding: 0 8px 0 calc(10px + var(--prof, 0) * 7px); display: flex; gap: 10px; min-width: max-content; }
 .r.attiva, .fasce .attiva { background: var(--velo); box-shadow: inset 3px 0 var(--raggio); }
 .r.puntata, .fasce .puntata { background: var(--velo-puntato); }
 .r.cursore { outline: 2px solid var(--raggio); outline-offset: -2px; }
@@ -165,7 +165,9 @@ table { border-collapse: collapse; } .confronto table { width: 100%; margin-top:
 
 @media (max-width: 1500px) and (min-width: 901px) { .con-guida .lastra.albero, .con-guida .lastra.ir { display: none; } .con-guida .percorso { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 306px; } .con-guida .modi ~ .principali { order: 0; } }
 @media (max-width: 1250px) and (min-width: 901px) {
-  .percorso { grid-template-columns: 1.3fr 1fr 1.1fr 280px; gap: 26px; } .lastra.albero { display: none; }
+  .percorso { grid-template-columns: 1.3fr 1fr 1.1fr 280px; gap: 24px; } .lastra.albero { display: none; }
+  /* Con la guida aperta non c'è posto per il codice macchina: resta l'istruzione. */
+  .con-guida .r .esa { display: none; } .con-guida .percorso { gap: 20px; }
 }
 @media (max-width: 900px) {
   #app { height: auto; min-height: 100dvh; } main { padding: 0 10px 74px; }
