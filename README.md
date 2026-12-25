@@ -137,6 +137,6 @@ Funzioni predefinite per ogni programma: `stampa(int)`, `stampa_car(int)`, `stam
 - L'allocatore non divide la vita di una variabile: chi non trova un registro resta in memoria per tutta la funzione.
 - Provato solo con un browser basato su Chromium. Non ancora provato con Safari, Firefox, un telefono vero o un lettore di schermo.
 
-## Crediti
+## Licenza e crediti
 
-Il carattere è [Recursive](https://github.com/arrowtype/recursive), con licenza SIL Open Font License 1.1.
+Codice con licenza [MIT](LICENSE). Il carattere è [Recursive](https://github.com/arrowtype/recursive), con licenza SIL Open Font License 1.1.
