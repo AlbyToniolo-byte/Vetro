@@ -32,7 +32,11 @@ function corri(perSecondo: number): void {
 }
 const guastoInterno = (e: unknown): Diagnosi[] => [{ messaggio: e instanceof Error ? e.message : String(e), pos: { riga: 1, col: 1, inizio: 0, fine: 0 } }];
 
-onmessage = async ({ data: r }: MessageEvent<Richiesta>) => {
+// Accendere il sistema richiede un import asincrono: senza questa coda, i comandi arrivati nel frattempo andrebbero al motore vecchio.
+let coda: Promise<void> = Promise.resolve();
+onmessage = ({ data }: MessageEvent<Richiesta>) => { coda = coda.then(() => gestisci(data)); };
+
+async function gestisci(r: Richiesta): Promise<void> {
   try {
     switch (r.t) {
       case 'compila': {
@@ -64,4 +68,4 @@ onmessage = async ({ data: r }: MessageEvent<Richiesta>) => {
       case 'confronta': manda({ t: 'confronto', righe: confronta(r.sorgente, config) }); break;
     }
   } catch (e) { corsa++; manda({ t: 'guastoInterno', messaggio: e instanceof Error ? e.message : String(e) }); }
-};
+}

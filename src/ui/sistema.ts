@@ -89,8 +89,8 @@ export class Banco {
     const t = `${usate} pagine usate su ${s.riquadri.length}, ${comuni} in comune tra più processi`;
     this.riquadri.setAttribute('aria-label', t);
     this.riassunto.textContent = `${t}${comuni ? ' (con il punto chiaro)' : ''}. Ogni quadretto vale 4 KiB.`;
-    this.titoloPagine.textContent = `Tabella delle pagine di ${chi(s.corrente)}`;
-    this.pagine.replaceChildren(...s.pagine.slice(0, 48).map(p => h('div', {}, h('span', {}, esa(p.virtuale)), h('span', { class: 'nota' }, 'sta in'), h('span', {}, esa(p.fisica)),
+    this.titoloPagine.textContent = `Pagine di ${chi(s.corrente)}: virtuale, fisica, permessi`;
+    this.pagine.replaceChildren(...s.pagine.slice(0, 48).map(p => h('div', {}, h('span', {}, esa(p.virtuale)), h('span', {}, esa(p.fisica)),
       h('span', {}, `${p.bandierine & 2 ? 'r' : '-'}${p.bandierine & 4 ? 'w' : '-'}${p.bandierine & 8 ? 'x' : '-'}`), h('span', { class: 'nota' }, p.bandierine & 512 ? 'si copia se scritta' : p.bandierine & 256 ? 'condivisa' : ''))));
   }
 }
