@@ -31,6 +31,14 @@ let mostrata = '';                         // unità di codice ora nelle lastre
 let mio = leggiRicordo() ?? ESEMPI[0]!.sorgente;
 
 function leggiRicordo(): string | null { try { return localStorage.getItem('vetro.sorgente'); } catch { return null; } }
+/** I file scritti nel sistema operativo sopravvivono alla chiusura della pagina. Un dato rovinato vale come nessun dato. */
+function fileRicordati(): Record<string, string> | undefined {
+  try {
+    const x: unknown = JSON.parse(localStorage.getItem('vetro.file') ?? 'null');
+    if (x && typeof x === 'object' && Object.values(x).every(v => typeof v === 'string')) return x as Record<string, string>;
+  } catch { /* nessun file */ }
+  return undefined;
+}
 function ricorda(s: string): void { try { localStorage.setItem('vetro.sorgente', s); } catch { /* navigazione privata: pazienza */ } }
 
 // ---- Lastre ----
@@ -128,8 +136,16 @@ function cambiaModo(si: boolean): void {
   errori = []; elErrori.replaceChildren(); mostrata = ''; uscita = ''; vista = null;
   editor.fermate.clear(); chiedi({ t: 'fermate', righe: [] });
   velocita.value = si ? 'Infinity' : '60';
-  if (si) { cosa.textContent = COSA_SISTEMA; chiedi({ t: 'accendi' }); corri(); }
+  mostraMisura(false);
+  if (si) { cosa.textContent = COSA_SISTEMA; chiedi({ t: 'accendi', file: fileRicordati() }); corri(); }
   else { descrivi(); editor.metti(mio); compila(); }
+}
+const bMisura = h('button', { type: 'button', class: 'misura', 'aria-pressed': false, title: 'Misura pipeline e cache mentre gira il sistema operativo: circa venti volte più lento', onclick: () => { const si = bMisura.getAttribute('aria-pressed') !== 'true'; chiedi({ t: 'misura', attiva: si }); mostraMisura(si); } }, 'Pipeline e cache');
+/** Sotto il sistema operativo lo spazio in basso ospita o le lastre del codice o i pannelli delle misure. */
+function mostraMisura(si: boolean): void {
+  bMisura.setAttribute('aria-pressed', String(si)); document.body.classList.toggle('con-misura', si);
+  if (sistema && scheda === 'confronto') apriScheda('pipeline'); else aggiornaScheda();
+  ridisegna();
 }
 function agisci(a: Azione): void {
   if (a.k === 'comando') { cambiaModo(true); chiedi({ t: 'ingresso', testo: a.testo === '\x03' ? a.testo : a.testo + '\n' }); corri(); return; }
@@ -145,7 +161,7 @@ const elGuida = guida(ESPERIMENTI, agisci, () => mostraGuida(false));
 const bGuida = h('button', { type: 'button', 'aria-pressed': false, onclick: () => mostraGuida(bGuida.getAttribute('aria-pressed') !== 'true') }, 'Esperimenti');
 function mostraGuida(si: boolean): void { bGuida.setAttribute('aria-pressed', String(si)); document.body.classList.toggle('con-guida', si); ridisegna(); if (!si) bGuida.focus(); }
 const barra = h('header', { class: 'barra' }, h('h1', {}, 'Vetro'), h('div', { class: 'comandi modi', role: 'group', 'aria-label': 'Cosa far girare' }, bModo.programma, bModo.sistema, bGuida), sceltaEsempio,
-  h('div', { class: 'comandi principali', role: 'group', 'aria-label': 'Esecuzione' }, bIndietro, bIstruzione, bRiga, bScavalca, bEsegui, velocita, bAzzera), cosa,
+  h('div', { class: 'comandi principali', role: 'group', 'aria-label': 'Esecuzione' }, bIndietro, bIstruzione, bRiga, bScavalca, bEsegui, velocita, bAzzera, bMisura), cosa,
   h('fieldset', { class: 'ottimizza' }, h('legend', {}, 'Ottimizza'), OTT.map(([k, t]) => h('label', {}, h('input', { type: 'checkbox', onchange: (e: Event) => { opzioni = { ...opzioni, [k]: (e.target as HTMLInputElement).checked }; compila(); } }), t))));
 
 document.getElementById('app')!.append(barra, h('div', { class: 'piano' }, elGuida, h('main', {}, banco.el, linguette, percorso, h('div', { class: 'sotto' }, h('div', { class: 'cassetto' }, barraSchede, corpoScheda), console_))));
@@ -239,6 +255,7 @@ worker.onmessage = ({ data: r }: MessageEvent<Risposta>) => {
       if (!sistema || !vista.inCorso) mettiUnita(vista.unita);
       registri.mostra(vista, colonne.c); istruzione.mostra(vista, colonne.c); aggiornaScheda(); mostraStato(vista);
       segui(); ridisegna(); break;
+    case 'file': try { localStorage.setItem('vetro.file', JSON.stringify(r.file)); } catch { /* senza spazio o in navigazione privata il disco vive finché resta aperta la pagina */ } break;
     case 'confronto': confronto.metti(r.righe); break;
     case 'guastoInterno': stato.textContent = `Errore interno di Vetro: ${r.messaggio}`; stato.classList.add('guasto'); confronto.vecchio(); break;
   }

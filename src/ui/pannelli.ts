@@ -109,7 +109,7 @@ export function pannelloPipeline(config: ConfigTempi, cambia: (c: ConfigTempi) =
     h('div', { class: 'diagramma' }, perche, tabella));
   return { el, mostra(v) {
     const t = v.tempi;
-    if (!t) { tabella.replaceChildren(h('p', { class: 'nota' }, 'Con il sistema operativo il modello dei tempi è spento: qui contano milioni di istruzioni. Torna a un programma singolo per vedere la pipeline.')); conti.replaceChildren(); perche.textContent = ''; return; }
+    if (!t) { tabella.replaceChildren(h('p', { class: 'nota' }, 'La misura è spenta. Accendila con «Pipeline e cache» in alto.')); conti.replaceChildren(); perche.textContent = ''; return; }
     // Tante righe quante ne stanno: l'ultima istruzione, quella che interessa, deve restare visibile.
     const righe = t.righe.slice(-Math.max(4, Math.min(12, Math.floor(((el.parentElement?.clientHeight ?? 300) - 90) / 20))));
     // Una miss dura decine di cicli tutti uguali: si tengono solo i cicli in cui succede qualcosa, gli altri diventano una colonna stretta.
@@ -123,7 +123,7 @@ export function pannelloPipeline(config: ConfigTempi, cambia: (c: ConfigTempi) =
       const fermo = y > r.fasi[f][0];
       return h('td', { class: `f-${f}${fermo ? ' fermo' : ''}` }, x === null ? '' : fermo ? '' : f);
     };
-    tabella.replaceChildren(h('table', {}, h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'ciclo'), col.map(x => h('th', { scope: 'col', class: x === null ? 'salta' : null }, x ?? '⋯')))),
+    tabella.replaceChildren(h('table', {}, h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'ciclo'), col.map(x => h('th', { scope: 'col', class: x === null ? 'salta' : null, title: x }, x === null ? '⋯' : String(x).slice(-4))))),
       h('tbody', {}, righe.map(r => h('tr', {}, h('th', { scope: 'row' }, disassembla(decodifica(r.parola), r.pc)), col.map((x, k) => cella(r, x, k)))))));
     tabella.scrollLeft = tabella.scrollWidth;
     const u = righe.at(-1);

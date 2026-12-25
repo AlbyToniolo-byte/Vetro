@@ -9,7 +9,7 @@ import type { VistaSistema } from '../so/vista.ts';
 export type Unita = 'istruzione' | 'riga' | 'scavalca';
 export type Richiesta =
   | { t: 'compila'; sorgente: string; ottimizzazioni: Opzioni }
-  | { t: 'accendi' }                                   // avvia il sistema operativo al posto del programma nudo
+  | { t: 'accendi'; file?: Record<string, string> }                                   // avvia il sistema operativo al posto del programma nudo
   | { t: 'azzera' }
   | { t: 'avanti'; unita: Unita }
   | { t: 'indietro'; unita: Unita }
@@ -17,6 +17,7 @@ export type Richiesta =
   | { t: 'pausa' }
   | { t: 'ingresso'; testo: string }
   | { t: 'tempi'; config: ConfigTempi }
+  | { t: 'misura'; attiva: boolean }                    // pipeline e cache sotto il sistema operativo
   | { t: 'memoria'; inizio: number }
   | { t: 'fermate'; righe: number[] }                  // righe del sorgente
   | { t: 'confronta'; sorgente: string };
@@ -42,5 +43,6 @@ export type Risposta =
   | { t: 'compilato'; unita: Record<string, Compilato>; sorgenti: Record<string, string> }
   | { t: 'errori'; diagnosi: Diagnosi[] }
   | { t: 'vista'; vista: Vista }
+  | { t: 'file'; file: Record<string, string> }         // file dell'utente cambiati sul disco del sistema
   | { t: 'confronto'; righe: RigaConfronto[] }
   | { t: 'guastoInterno'; messaggio: string };

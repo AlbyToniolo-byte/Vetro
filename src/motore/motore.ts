@@ -30,8 +30,9 @@ export class Motore {
   protected ultimo: Evento | null = null;
   protected pila: { ritorno: number; da: number }[] = [];
   protected fermate = new Set<number>();
-  private ingressi: { a: number; testo: string }[] = []; // per poter rifare la storia identica
+  protected ingressi: { a: number; testo: string }[] = []; // per poter rifare la storia identica
   protected daCapo = true;
+  protected scritto = '';                                 // uscita già consegnata: serve se si torna indietro senza rifare tutto
   memoria = RAM_BASE;
 
   constructor(unita: Record<string, Compilato>, config: ConfigTempi = CONFIG_TEMPI, disco?: Uint8Array) {
@@ -43,8 +44,10 @@ export class Motore {
     this.m.ambiente = ambienteNudo;
     this.m.carica(this.unita.programma!.programma);
     this.tempi = creaTempi(this.config);
-    this.ultimo = null; this.pila = []; this.daCapo = true;
+    this.ultimo = null; this.pila = []; this.daCapo = true; this.scritto = '';
   }
+  /** Solo per il sistema operativo: un programma nudo misura sempre. */
+  misura(_attiva: boolean): void {}
   azzera(): void { this.ingressi = []; this.avvia(); }
   imposta(config: ConfigTempi): void { this.config = config; this.rifai(this.m.istruzioni); }
   ingresso(testo: string): void { this.ingressi.push({ a: this.m.istruzioni, testo }); this.m.metti(testo); }
@@ -97,20 +100,21 @@ export class Motore {
     this.rifai(scelto);
   }
   protected inizioRicerca(_n: number): number { return 0; }
-  private prossimoIngresso = 0;
+  protected prossimoIngresso = 0;
   /** Riscrive i tasti già premuti a questo punto della storia; restituisce quando arriveranno i prossimi. */
   protected ridaiIngressi(): number {
     while (this.prossimoIngresso < this.ingressi.length && this.ingressi[this.prossimoIngresso]!.a <= this.m.istruzioni) this.m.metti(this.ingressi[this.prossimoIngresso++]!.testo);
     return this.ingressi[this.prossimoIngresso]?.a ?? Infinity;
   }
-  private passoConIngressi(): void { this.ridaiIngressi(); this.passo(); }
+  protected passoConIngressi(): void { this.ridaiIngressi(); this.passo(); }
   private ripeti(n: number): void {
-    // shortcut: rifà la storia dall'inizio (circa 1 s per milione di istruzioni); se servirà più lungo, istantanee periodiche con Macchina.salva()
-    this.avvia(); this.prossimoIngresso = 0;
+    this.riparti(n);
     this.percorri(n);
   }
+  /** Riporta la macchina a un istante noto non successivo a n: qui l'inizio, perché un programma nudo è breve. */
+  protected riparti(_n: number): void { this.avvia(); this.prossimoIngresso = 0; }
   protected percorri(n: number): void { while (this.m.istruzioni < n && this.viva) this.passoConIngressi(); }
-  private rifai(n: number): void {
+  protected rifai(n: number): void {
     this.ripeti(n);
     // Tornando indietro, ciò che è stato scritto dopo quell'istante non è ancora successo.
     this.ingressi = this.ingressi.filter(x => x.a <= n);
@@ -161,15 +165,16 @@ export class Motore {
   }
 
   vista(inCorso: boolean): Vista {
-    const m = this.m, daCapo = this.daCapo;
+    const m = this.m, daCapo = this.daCapo, nuova = m.prendiUscita();
     this.daCapo = false;
+    this.scritto = (this.scritto + nuova).slice(-60_000);
     const inizio = this.memoria >>> 0, byte = new Uint8Array(256);
     for (let i = 0; i < 256; i++) byte[i] = this.leggi(inizio + i, 1) ?? 0;
     const t = this.tempi;
     return {
       esito: m.esito, codiceUscita: m.codiceUscita, inCorso, istruzioni: m.istruzioni, pc: m.pc, modo: m.modo,
       guasto: m.guasto && `${CAUSE[m.guasto.causa] ?? `trap ${m.guasto.causa}`} (indirizzo ${esa(m.guasto.valore)}, istruzione a ${esa(m.guasto.pc)})`,
-      regs: [...m.regs], evento: this.ultimo, uscita: m.prendiUscita(), uscitaDaCapo: daCapo,
+      regs: [...m.regs], evento: this.ultimo, uscita: daCapo ? this.scritto : nuova, uscitaDaCapo: daCapo,
       pila: [...this.pila.map((p, n) => ({ nome: this.funzioneA(p.da)?.nome ?? '_start', chiamataDa: n ? this.pila[n - 1]!.da : null })),
         { nome: this.funzioneA(m.pc)?.nome ?? '_start', chiamataDa: this.pila.at(-1)?.da ?? null }],
       variabili: this.variabili(), memoria: { inizio, byte },

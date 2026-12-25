@@ -128,3 +128,44 @@ test('file lungo più settori: scritto a pezzi, riletto identico', () => {
   assert.match(comando(s, 'prova\n'), /\n2910\n?\$/);
 });
 test('spegni', () => { const s = acceso(); assert.match(comando(s, 'spegni\n'), /Sistema spento/); assert.equal(s.m.esito, 'spenta'); assert.equal(s.m.codiceUscita, 0); });
+
+test('i file sopravvivono a «Da capo» e a una nuova accensione; anche le cancellazioni', () => {
+  const s = acceso(), lungo = 'y'.repeat(60);
+  comando(s, `salva nota ${lungo}\n`); comando(s, 'cancella leggimi\n');
+  assert.deepEqual(s.file(), { nota: lungo + '\n' });
+  s.azzera(); comando(s, ''); assert.ok(comando(s, 'cat nota\n').includes(lungo));
+  const t = MotoreSistema.accendi({}, s.file()); comando(t, '');
+  assert.ok(comando(t, 'cat nota\n').includes(lungo)); assert.match(comando(t, 'cat leggimi\n'), /File non trovato/);
+  // Un nome impossibile o uguale a un programma non deve rovinare il disco.
+  const u = MotoreSistema.accendi({}, { shell: 'x', ['z'.repeat(30)]: 'x', buono: 'ok' }); comando(u, '');
+  assert.deepEqual(u.file(), { buono: 'ok' }); assert.match(comando(u, 'ls\n'), /shell/);
+});
+const stato = (s: MotoreSistema) => ({ n: s.m.istruzioni, pc: s.m.pc, regs: [...s.m.regs], ram: s.m.ram.reduce((h, b) => Math.imul(h, 31) + b | 0, 7), disco: s.file() });
+test('indietro con le istantanee arriva esattamente dove si era passati, in fretta', () => {
+  const s = MotoreSistema.accendi();
+  for (let i = 0; i < 20; i++) s.esegui(1000, 100_000);
+  const manda = (t: string) => { s.ingresso(t); for (let i = 0; i < 300; i++) s.esegui(1000, 100_000); s.vista(false); };
+  manda('corsa protetta\n'); manda('turni\n'); s.avanti('istruzione');
+  const qui = stato(s);
+  for (let i = 0; i < 12; i++) manda(i % 2 ? 'corsa protetta\n' : 'salva f ' + i + '\n');
+  assert.ok(s.m.istruzioni > 30_000_000, String(s.m.istruzioni));
+  const da = performance.now(); s.indietro('istruzione'); const ms = performance.now() - da;
+  assert.ok(ms < 1500, `${ms} ms`);
+  const v = s.vista(false); assert.ok(v.uscitaDaCapo); assert.ok(v.evento, 'manca l\'evento');
+  // Un secondo sistema rifà la stessa storia da solo: tornando al punto noto tutto deve coincidere, uscita compresa.
+  while (s.m.istruzioni > qui.n) (s as unknown as { rifai(n: number): void }).rifai(qui.n);
+  assert.deepEqual(stato(s), qui);
+  s.avanti('istruzione'); s.indietro('istruzione'); assert.deepEqual(stato(s), qui);
+  assert.match(s.vista(false).uscita, /sistema pronto[^]*corsa protetta[^]*turni/);
+});
+test('la misura dei tempi sotto il sistema operativo non cambia nulla e si può rifare', () => {
+  const a = acceso(), b = acceso();
+  b.misura(true);
+  for (const s of [a, b]) { s.ingresso('corsa\n'); while (s.m.istruzioni < 700_000) s.esegui(50, 700_000 - s.m.istruzioni); }
+  while (a.m.istruzioni < b.m.istruzioni) a.passo(); while (b.m.istruzioni < a.m.istruzioni) b.passo();
+  assert.deepEqual(stato(a), stato(b));
+  const t = b.vista(false).tempi!; assert.ok(t.contatori.cicli > t.contatori.istruzioni && t.contatori.stalli.trap > 0);
+  const prima = structuredClone(t.contatori); b.avanti('istruzione'); b.indietro('istruzione');
+  assert.deepEqual(b.vista(false).tempi!.contatori, prima);
+  b.misura(false); assert.equal(b.vista(false).tempi, null);
+});

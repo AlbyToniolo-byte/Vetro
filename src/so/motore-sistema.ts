@@ -6,10 +6,17 @@ import { Macchina } from '../cpu/macchina.ts';
 import { indirizzoDiRiga, Motore } from '../motore/motore.ts';
 import type { Vista } from '../motore/protocollo.ts';
 import { costruisciSistema } from './costruisci.ts';
-import type { Sistema } from './costruisci.ts';
+import { leggiFile } from './costruisci.ts';
+import type { FileUtente, Sistema } from './costruisci.ts';
+import { creaTempi } from '../microarch/tempi.ts';
+import type { ConfigTempi } from '../contratti/tempi.ts';
+import type { IstantaneaMacchina } from '../cpu/macchina.ts';
 import type { VistaProcesso, VistaSistema } from './vista.ts';
 
 const N_PAGINE = 960, PRIMA_PAGINA = 0x8004_0000, MAX_PROC = 16, MAX_SEM = 16, N_STORIA = 128;
+const OGNI = 5_000_000, MAX_ISTANTANEE = 8;   // istruzioni tra due istantanee; ognuna pesa circa 4,5 MB
+const MISURA_MAX = 3_000_000;                // oltre, rifare la misura per tornare indietro costerebbe secondi
+interface Istantanea { m: IstantaneaMacchina; ingressi: number; scritto: string }
 
 export class MotoreSistema extends Motore {
   readonly sorgenti: Record<string, string>;
@@ -17,32 +24,93 @@ export class MotoreSistema extends Motore {
   declare private disco: Uint8Array;
   declare private dati: DataView;
 
-  constructor(s: Sistema) { super(s.unita, undefined, s.disco); this.sorgenti = s.sorgenti; this.disco = s.disco; }
-  static accendi(extra: Record<string, string> = {}): MotoreSistema { return new MotoreSistema(costruisciSistema(extra)); }
+  private nuovoDisco: Sistema['disco'];
+  private istantanee: Istantanea[] = [];
+  private misuraDa: number | null = null;      // istruzione da cui pipeline e cache osservano; null: non misurano
+
+  constructor(s: Sistema, file?: FileUtente) {
+    const disco = s.disco(file);
+    super(s.unita, undefined, disco);
+    this.sorgenti = s.sorgenti; this.disco = disco; this.nuovoDisco = s.disco;
+  }
+  static accendi(extra: Record<string, string> = {}, file?: FileUtente): MotoreSistema { return new MotoreSistema(costruisciSistema(extra), file); }
+
+  file(): FileUtente { return leggiFile(this.m.disco); }
+  /** Riaccendere il computer non svuota il disco: i file scritti restano. */
+  override azzera(): void {
+    this.disco = this.nuovoDisco(this.file()); this.istantanee = [];
+    super.azzera();
+    if (this.misuraDa !== null) this.misura(true);
+  }
+  /** Da adesso ogni istruzione passa anche dal modello dei tempi: circa venti volte più lento, quindi a richiesta. */
+  override misura(attiva: boolean): void {
+    this.misuraDa = attiva ? this.m.istruzioni : null;
+    this.tempi = attiva ? creaTempi(this.config) : null;
+  }
+  override imposta(config: ConfigTempi): void { this.config = config; if (this.misuraDa !== null) this.misura(true); }
 
   protected override avvia(disco = this.disco): void {
     this.m = new Macchina();
     this.m.carica(this.unita.kernel!.programma);
     this.m.disco.set(disco!);
     this.dati = new DataView(this.m.ram.buffer, this.m.ram.byteOffset);
-    // Un avvio completo sono milioni di istruzioni: qui i tempi restano spenti e si usa il percorso veloce.
-    this.tempi = null; this.ultimo = null; this.pila = []; this.daCapo = true;
+    this.tempi = null; this.ultimo = null; this.pila = []; this.daCapo = true; this.scritto = '';
   }
   override esegui(ms: number, max = Infinity): boolean {
     const fine = performance.now() + ms;
     for (let n = 0; n < max && this.viva;) {
+      this.fotografa();
+      if (this.tempi) {
+        this.passo(); n++;
+        if (this.fermate.has(this.m.pc)) return false;
+        if (this.m.esito === 'attesa' || ((n & 1023) === 0 && performance.now() > fine)) break;
+        continue;
+      }
       const passi = this.m.esegui(Math.min(50_000, max - n), this.fermate.size ? this.fermate : undefined);
       n += passi;
       if (this.m.esito === 'fermata') return false;
       // wfi: nessuno è pronto. Si torna all'ospite, che può aspettare i tasti senza consumare il Mac.
       if (this.m.esito === 'attesa' || performance.now() > fine) break;
     }
-    this.pila = []; this.ultimo = null; // il percorso veloce non tiene il conto delle chiamate
+    this.pila = []; if (!this.tempi) this.ultimo = null; // il percorso veloce non tiene il conto delle chiamate
     return this.viva;
   }
 
-  // Rifare la storia del sistema con gli eventi sarebbe lento: si corre fino a destinazione e si cerca la riga solo nell'ultimo tratto.
-  protected override percorri(n: number): void { while (this.m.istruzioni < n && this.viva) this.m.esegui(Math.min(n, this.ridaiIngressi()) - this.m.istruzioni); this.ridaiIngressi(); }
+  // ---- Tornare indietro: si riparte dall'istantanea più vicina e si corre fino a destinazione ----
+  private fotografa(): void {
+    const ora = this.m.istruzioni, i = this.istantanee;
+    if (ora - (i.at(-1)?.m.istruzioni ?? 0) < OGNI) return;
+    i.push({ m: this.m.salva(), ingressi: this.ingressi.length, scritto: this.scritto });
+    if (i.length <= MAX_ISTANTANEE) return;
+    // Si scarta quella che lascia il vuoto più piccolo rispetto alla sua età: fitte vicino ad adesso, rade nel passato lontano.
+    let peggiore = 0, minimo = Infinity;
+    for (let k = 0; k < i.length - 1; k++) {
+      const vuoto = (i[k + 1]!.m.istruzioni - (i[k - 1]?.m.istruzioni ?? 0)) / (ora - i[k]!.m.istruzioni);
+      if (vuoto < minimo) { minimo = vuoto; peggiore = k; }
+    }
+    i.splice(peggiore, 1);
+  }
+  /** Vero se per arrivare a n conviene rifare anche la misura dei tempi. */
+  private rimisura(n: number): boolean { return this.misuraDa !== null && n >= this.misuraDa && n - this.misuraDa <= MISURA_MAX; }
+  protected override riparti(n: number): void {
+    const limite = this.rimisura(n) ? this.misuraDa! : n - 1, s = this.istantanee.findLast(x => x.m.istruzioni <= limite);
+    if (!s) { super.riparti(n); return; }
+    this.m.ripristina(s.m); this.prossimoIngresso = s.ingressi; this.scritto = s.scritto;
+    this.tempi = null; this.ultimo = null; this.pila = []; this.daCapo = true;
+  }
+  protected override percorri(n: number): void {
+    const misura = this.rimisura(n), veloce = misura ? this.misuraDa! : n - 1;
+    while (this.m.istruzioni < veloce && this.viva) this.m.esegui(Math.min(veloce, this.ridaiIngressi()) - this.m.istruzioni);
+    if (misura) this.tempi = creaTempi(this.config);
+    // L'ultimo passo con l'evento, così l'interfaccia può raccontarlo.
+    while (this.m.istruzioni < n && this.viva) this.passoConIngressi();
+    this.ridaiIngressi();
+  }
+  protected override rifai(n: number): void {
+    super.rifai(n);
+    this.istantanee = this.istantanee.filter(x => x.m.istruzioni <= n);
+    if (this.misuraDa !== null && !this.tempi) this.misura(true);
+  }
   protected override inizioRicerca(n: number): number { return Math.max(0, n - 20_000); }
 
   // ---- Lettura delle strutture del kernel, usando i tipi del suo stesso sorgente ----

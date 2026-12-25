@@ -23,7 +23,11 @@ export const PROGRAMMI: Record<string, string> = { shell, ls, cat, ps, filosofi,
 export const BASE_UTENTE = 0x0001_0000;
 const LEGGIMI = 'Questo file sta sul disco di Vetro.\nOgni settore occupato rimanda al successivo nella FAT.\n';
 
-export interface Sistema { unita: Record<string, Compilato>; sorgenti: Record<string, string>; disco: Uint8Array }
+export interface Sistema { unita: Record<string, Compilato>; sorgenti: Record<string, string>;
+  /** Disco nuovo con i programmi del sistema e questi file dell'utente (nome -> contenuto, un carattere per byte). */
+  disco: (file?: FileUtente) => Uint8Array }
+export type FileUtente = Record<string, string>;
+interface File { nome: string; tipo: number; byte: Uint8Array }
 
 export function costruisciSistema(extra: Record<string, string> = {}): Sistema {
   const unita: Record<string, Compilato> = {}, sorgenti: Record<string, string> = { kernel };
@@ -31,7 +35,7 @@ export function costruisciSistema(extra: Record<string, string> = {}): Sistema {
   const k = unita.kernel.programma;
   // Le pagine assegnabili cominciano a 256 KiB (PRIMA_PAGINA in kernel.vt): il kernel deve starci sotto.
   if (k.byte.length + k.bss > 0x40000) throw new Error('il kernel non sta più nei suoi 256 KiB');
-  const file: { nome: string; tipo: number; byte: Uint8Array }[] = [];
+  const programmi: File[] = [];
   for (const [nome, testo] of Object.entries({ ...PROGRAMMI, ...extra })) {
     sorgenti[nome] = testo + libreria;
     const c = unita[nome] = compila(sorgenti[nome], { ottimizzazioni: TUTTE, base: BASE_UTENTE }), p = c.programma;
@@ -39,14 +43,17 @@ export function costruisciSistema(extra: Record<string, string> = {}): Sistema {
     // Intestazione letta da carica_programma: firma, ingresso, byte nel file, byte da azzerare, fine del codice.
     new Int32Array(byte.buffer, 0, 5).set([0x31585456, p.ingresso, p.byte.length, p.bss, p.fineTesto]);
     byte.set(p.byte, SETTORE);
-    file.push({ nome, tipo: 2, byte });
+    programmi.push({ nome, tipo: 2, byte });
   }
-  file.push({ nome: 'leggimi', tipo: 1, byte: Uint8Array.from(LEGGIMI, x => x.charCodeAt(0)) });
-  return { unita, sorgenti, disco: formatta(file) };
+  // Si conservano i file, mai l'intero disco: così i programmi sono sempre quelli compilati adesso.
+  const disco = (file: FileUtente = { leggimi: LEGGIMI }) => formatta([...programmi, ...Object.entries(file)
+    .filter(([nome]) => nome && nome.length < 20 && !programmi.some(p => p.nome === nome))
+    .map(([nome, testo]) => ({ nome, tipo: 1, byte: Uint8Array.from(testo, x => x.charCodeAt(0)) }))]);
+  return { unita, sorgenti, disco };
 }
 
 /** Stessa disposizione di kernel.vt: settore 0 vuoto, 1-8 FAT, 9-10 directory (32 voci da 32 byte), poi i dati. */
-function formatta(file: { nome: string; tipo: number; byte: Uint8Array }[]): Uint8Array {
+function formatta(file: File[]): Uint8Array {
   if (file.length > 32) throw new Error('la directory ha 32 voci');
   const disco = new Uint8Array(DISCO_SETTORI * SETTORE), v = new DataView(disco.buffer);
   const fat = (s: number, dopo: number) => v.setInt32(SETTORE + s * 4, dopo, true);
@@ -60,4 +67,16 @@ function formatta(file: { nome: string; tipo: number; byte: Uint8Array }[]): Uin
     disco.set(f.byte, libero * SETTORE); libero += n;
   });
   return disco;
+}
+/** L'operazione inversa per i soli file dell'utente, letta dal disco come farebbe il kernel. */
+export function leggiFile(disco: Uint8Array): FileUtente {
+  const v = new DataView(disco.buffer, disco.byteOffset), out: FileUtente = {};
+  for (let voce = 9 * SETTORE; voce < 11 * SETTORE; voce += 32) {
+    if (v.getInt32(voce + 28, true) !== 1) continue;
+    const testo = (da: number, n: number) => Array.from(disco.subarray(da, da + n), b => String.fromCharCode(b)).join('');
+    let dati = '', resto = v.getInt32(voce + 20, true);
+    for (let s = v.getInt32(voce + 24, true); s > 0 && resto > 0; s = v.getInt32(SETTORE + s * 4, true)) { dati += testo(s * SETTORE, Math.min(SETTORE, resto)); resto -= SETTORE; }
+    out[testo(voce, 20).split('\0')[0]!] = dati;
+  }
+  return out;
 }

@@ -44,7 +44,7 @@ sorgente ─ lexer ─ parser ─ tipi ─┬─ interprete dell'albero (l'oraco
 Tre scelte reggono il resto.
 
 - **Il processore non sa di essere osservato.** Ogni istruzione produce un `Evento`; pipeline, cache e interfaccia lo leggono e basta. Per questo il modello dei tempi non può cambiare i risultati, e un test lo controlla.
-- **Tornare indietro vuol dire rifare.** La macchina è deterministica, tasti compresi: il timer conta istruzioni e non millisecondi. Un passo indietro riesegue la storia fino all'istante prima.
+- **Tornare indietro vuol dire rifare.** La macchina è deterministica, tasti compresi: il timer conta istruzioni e non millisecondi. Un passo indietro riesegue la storia fino all'istante prima; sotto il sistema operativo riparte dall'istantanea più vicina.
 - **L'interprete dell'albero è un secondo parere.** Non condivide codice con IR, generatore e processore. Se il programma compilato dà un risultato diverso, uno dei due sbaglia.
 
 ## Il linguaggio
@@ -92,8 +92,8 @@ Funzioni predefinite per ogni programma: `stampa(int)`, `stampa_car(int)`, `stam
 
 - Il kernel gira in modo macchina e i processi in modo utente con Sv32: manca il modo supervisore di un RISC-V vero.
 - La pipeline è un modello guidato dagli eventi già avvenuti: non mostra le istruzioni prelevate per sbaglio dopo un salto, ne conta i cicli persi.
-- Con il sistema operativo il modello dei tempi è spento, perché ogni comando vale centinaia di migliaia di istruzioni.
+- Con il sistema operativo il modello dei tempi si accende a richiesta, con «Pipeline e cache», e misura da quel momento: rallenta l'esecuzione di circa venti volte.
 - L'ereditarietà della priorità vale per i semafori creati con valore 1, usati come mutex: un semaforo che conta non ha un possessore.
-- Il disco del sistema vive in memoria: «Da capo» o un ricaricamento della pagina lo riportano allo stato iniziale. Il tuo sorgente invece resta salvato nel browser.
-- Nel sistema operativo i punti di arresto valgono per il codice mostrato nel momento in cui li metti. Tornare indietro rifà la storia dall'avvio, quindi dopo molti milioni di istruzioni richiede qualche secondo.
+- I file scritti dalla shell e il tuo sorgente restano salvati in questo browser. I programmi del disco invece sono ricompilati a ogni avvio.
+- Nel sistema operativo i punti di arresto valgono per il codice mostrato nel momento in cui li metti.
 - L'allocatore non divide la vita di una variabile: chi non trova un registro resta in memoria per tutta la funzione.
