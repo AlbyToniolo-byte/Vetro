@@ -22,6 +22,7 @@ const CAMPI: Record<Formato, [string, number][]> = { // nome, larghezza: dal bit
 };
 function racconta(e: Evento): string {
   const i = e.istr, n = (r: number) => NOMI_REG[r]!;
+  if (i.m === 'ecall' && e.modo === 3) return 'chiede un servizio all\'ospite';
   if (e.trap) return `trap: il controllo passa al gestore`;
   if (e.mem) return e.mem.scrive ? `scrive ${e.mem.dopo} in memoria a 0x${esa(e.mem.ind)} (prima c'era ${e.mem.prima})` : `legge da 0x${esa(e.mem.ind)}: ${e.reg ? `${n(e.reg.n)} diventa ${e.reg.dopo}` : 'il valore va perso'}`;
   if (i.formato === 'B') return e.pcDopo === ((e.pc + 4) >>> 0) ? 'condizione falsa: prosegue con la successiva' : `condizione vera: salta a 0x${esa(e.pcDopo)}`;

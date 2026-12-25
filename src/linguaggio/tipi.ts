@@ -703,7 +703,7 @@ class Controllore {
     e.simbolo = s;
     const par = s.parametri ?? [];
     if (e.args.length !== par.length) {
-      this.err(`${e.nome} vuole ${par.length} argomenti, ne hai passati ${e.args.length}`, e.pos);
+      this.err(`${e.nome} vuole ${par.length} ${par.length === 1 ? 'argomento' : 'argomenti'}, ne hai passati ${e.args.length}`, e.pos);
       return s.tipo;
     }
     e.args.forEach((a, i) => {

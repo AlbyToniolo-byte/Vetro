@@ -65,7 +65,7 @@ class Parser {
   }
   private attendi(s: string): Token {
     if (this.is(s)) return this.avanza();
-    throw this.errore(`atteso "${s}", trovato ${this.descrivi()}`);
+    throw this.errore(`manca "${s}": ho trovato ${this.descrivi()}`);
   }
   /** Il ; mancante si segnala DOPO l'ultimo token, dove l'utente lo deve scrivere. */
   private puntoVirgola(contesto: string): Token {
@@ -74,7 +74,7 @@ class Parser {
   }
   private identificatore(): Token {
     if (this.t.k === 'id') return this.avanza();
-    throw this.errore(`atteso un nome, trovato ${this.descrivi()}`);
+    throw this.errore(`manca un nome: ho trovato ${this.descrivi()}`);
   }
   private nuovoId(): number { return ++this.nodi; }
   private ctx(): CtxCostante {
@@ -119,7 +119,7 @@ class Parser {
     if (this.is('char')) { this.avanza(); return CHAR; }
     if (this.is('void')) { this.avanza(); return VOID; }
     if (this.is('struct')) { this.avanza(); return { k: 'struct', nome: this.identificatore().testo }; }
-    throw this.errore(`atteso un tipo, trovato ${this.descrivi()}`);
+    throw this.errore(`manca un tipo: ho trovato ${this.descrivi()}`);
   }
   private stelle(t: Tipo): Tipo {
     let r = t;
@@ -529,7 +529,7 @@ class Parser {
       this.attendi(')');
       return e;   // (a) è il nodo interno: le parentesi non lasciano traccia
     }
-    throw this.errore(`atteso un'espressione, trovato ${this.descrivi()}`);
+    throw this.errore(`manca un'espressione: ho trovato ${this.descrivi()}`);
   }
 }
 

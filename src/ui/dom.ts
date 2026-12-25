@@ -3,9 +3,9 @@ type Figlio = Node | string | number | null | false | undefined;
 export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attr: Record<string, unknown> = {}, ...figli: (Figlio | Figlio[])[]): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attr)) {
-    if (v === null || v === undefined || v === false) continue;
+    if (v === null || v === undefined || (v === false && !k.startsWith('aria-'))) continue;
     if (k.startsWith('on')) e.addEventListener(k.slice(2), v as EventListener);
-    else e.setAttribute(k, v === true ? '' : String(v));
+    else e.setAttribute(k, v === true && !k.startsWith('aria-') ? '' : String(v));
   }
   e.append(...figli.flat().filter((x): x is Node | string | number => x !== null && x !== undefined && x !== false).map(x => (typeof x === 'number' ? String(x) : x)));
   return e;
