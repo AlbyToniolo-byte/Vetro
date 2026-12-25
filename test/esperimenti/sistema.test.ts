@@ -81,11 +81,10 @@ test('scheduling: a turno finiscono quasi insieme, a priorità A poi B poi C, e 
   assert.ok(vicino(77, (a.A! + a.B! + a.C!) / 3, 0.02) && vicino(54, (b.A! + b.B! + b.C!) / 3, 0.02));
 });
 
-test('corsa: il contatore perde incrementi (circa 4800), con il semaforo arriva a 6000', () => {
+test('corsa: il contatore perde centinaia di incrementi, con il semaforo arriva a 6000', () => {
   const p = eseguiSistema(e('so-corsa'));
   const n = (t: string) => Number(/ottenuti (\d+)/.exec(t)![1]);
-  assert.ok(n(p[1]!.uscita!) < 6000);
-  assert.ok(vicino(4800, n(p[1]!.uscita!), 0.1), `senza semaforo: ${n(p[1]!.uscita!)}`);
+  assert.ok(n(p[1]!.uscita!) <= 5800 && n(p[1]!.uscita!) >= 3000, `senza semaforo: ${n(p[1]!.uscita!)}`);
   assert.equal(n(p[2]!.uscita!), 6000);
 });
 

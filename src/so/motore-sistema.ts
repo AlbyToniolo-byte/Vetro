@@ -3,7 +3,7 @@ import type { Tipo } from '../contratti/lingua.ts';
 import { dimTipo } from '../contratti/lingua.ts';
 import { RAM_BASE } from '../contratti/macchina.ts';
 import { Macchina } from '../cpu/macchina.ts';
-import { Motore } from '../motore/motore.ts';
+import { indirizzoDiRiga, Motore } from '../motore/motore.ts';
 import type { Vista } from '../motore/protocollo.ts';
 import { costruisciSistema } from './costruisci.ts';
 import type { Sistema } from './costruisci.ts';
@@ -72,7 +72,7 @@ export class MotoreSistema extends Motore {
     // Un punto di arresto vale nell'unità mostrata al momento in cui lo si mette.
     this.fermate = new Set();
     const c = this.unita[this.nomeUnita()]!;
-    for (const r of righe) for (const [ind, asm] of c.programma.righe) if (c.origini[asm - 1]?.pos?.riga === r) { this.fermate.add(ind); break; }
+    for (const r of righe) { const i = indirizzoDiRiga(c, r); if (i !== null) this.fermate.add(i); }
   }
   override vista(inCorso: boolean): Vista { return { ...super.vista(inCorso), sistema: this.sistema() }; }
 

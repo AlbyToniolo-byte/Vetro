@@ -112,7 +112,7 @@ export const ESPERIMENTI_SISTEMA: Esperimento[] = [
   passi: [
     politica(0, A_TURNO, 'Nessun effetto visibile. I due processi si alternano, e il timer può interrompere uno dei due a metà di un incremento.'),
     comando('corsa', 'Esegui corsa: i due processi incrementano il contatore senza protezione.', 'Avvia corsa',
-      'La riga dice «attesi 6000, ottenuti» seguito da un numero più basso, circa 4800. Ogni incremento perso è una lettura fatta da un processo mentre l\'altro stava per scrivere.'),
+      'La riga dice «attesi 6000, ottenuti» seguito da un numero più basso: mancano centinaia di incrementi. Quanti esattamente dipende da dove cadono gli scatti del timer. Ogni incremento perso è una lettura fatta da un processo mentre l\'altro stava per scrivere.'),
     comando('corsa protetta', 'Esegui corsa protetta: ogni incremento è racchiuso tra sem_giu e sem_su.', 'Avvia corsa protetta',
       'Ora il risultato è 6000. Il semaforo costa tempo, ma nessun incremento viene perso.'),
   ],

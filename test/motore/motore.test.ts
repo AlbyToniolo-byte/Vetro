@@ -43,6 +43,10 @@ test('punto di arresto', () => {
   assert.equal(m.esegui(1000), false); assert.equal(m.riga(), 2);
   m.esegui(1000); assert.equal(m.vista(false).pila.length, 4); // _start, main, fattoriale, fattoriale
 });
+test('un punto di arresto su una riga senza codice vale per la prima che segue', () => {
+  const m = nuovo(); m.mettiFermate([4, 5]); // graffa e riga vuota tra fattoriale e main
+  m.esegui(1000); assert.equal(m.riga(), 7);
+});
 test('il modello dei tempi non cambia mai i risultati', () => {
   for (const e of ESEMPI) {
     const esiti = [CONFIG_TEMPI, { ...CONFIG_TEMPI, forwarding: false, salti: 'duebit' as const, penalitaMiss: 200, dati: { ...CONFIG_TEMPI.dati, dimensione: 128, vie: 1 } }]

@@ -119,7 +119,7 @@ export class Motore {
   mettiFermate(righe: number[]): void {
     this.fermate = new Set();
     const c = this.unita.programma; if (!c) return;
-    for (const r of righe) for (const [ind, asm] of c.programma.righe) if (c.origini[asm - 1]?.pos?.riga === r) { this.fermate.add(ind); break; }
+    for (const r of righe) { const i = indirizzoDiRiga(c, r); if (i !== null) this.fermate.add(i); }
   }
   /** Esegue per un budget di tempo o di istruzioni. Falso se si è fermata. */
   esegui(ms: number, max = Infinity): boolean {
@@ -177,6 +177,15 @@ export class Motore {
       unita: this.nomeUnita(), sistema: null,
     };
   }
+}
+/** Prima istruzione della riga; se la riga non ha codice (una graffa, un commento) vale la prima riga seguente che ne ha. */
+export function indirizzoDiRiga(c: Compilato, riga: number): number | null {
+  let migliore = Infinity, dove: number | null = null;
+  for (const [ind, asm] of c.programma.righe) {
+    const r = c.origini[asm - 1]?.pos?.riga;
+    if (r !== undefined && r >= riga && r < migliore) { migliore = r; dove = ind; }
+  }
+  return dove;
 }
 export const esa = (n: number): string => '0x' + (n >>> 0).toString(16).padStart(8, '0');
 function scalare(v: number, t: Tipo): string {
