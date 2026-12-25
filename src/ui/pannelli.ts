@@ -110,7 +110,8 @@ export function pannelloPipeline(config: ConfigTempi, cambia: (c: ConfigTempi) =
   return { el, mostra(v) {
     const t = v.tempi;
     if (!t) { tabella.replaceChildren(h('p', { class: 'nota' }, 'Con il sistema operativo il modello dei tempi è spento: qui contano milioni di istruzioni. Torna a un programma singolo per vedere la pipeline.')); conti.replaceChildren(); perche.textContent = ''; return; }
-    const righe = t.righe.slice(-11);
+    // Tante righe quante ne stanno: l'ultima istruzione, quella che interessa, deve restare visibile.
+    const righe = t.righe.slice(-Math.max(4, Math.min(12, Math.floor(((el.parentElement?.clientHeight ?? 300) - 90) / 20))));
     // Una miss dura decine di cicli tutti uguali: si tengono solo i cicli in cui succede qualcosa, gli altri diventano una colonna stretta.
     const utili = new Set<number>();
     for (const r of righe) for (const f of FASI) { utili.add(r.fasi[f][0]); utili.add(r.fasi[f][1]); }

@@ -188,7 +188,8 @@ function disegna(): void {
   const righe = [...l.righe].flatMap(r => { const q = editor.rettangolo(r); return q ? [{ r: q, pannello: lastre[0]!.getBoundingClientRect() }] : []; });
   // Il raggio arriva al registro solo se è quello scritto dall'istruzione appena eseguita.
   const reg = !puntato && vista?.evento?.reg;
-  disegnaRaggio(svg, innerWidth <= 900 ? [] : [righe, fascia(1, nodi), fascia(2, ir), fascia(3, asm), reg ? fascia(4, [registri.cella(reg.n)]) : []]);
+  disegnaRaggio(svg, innerWidth <= 900 ? [] : [righe, fascia(1, nodi), fascia(2, ir), fascia(3, asm), reg ? fascia(4, [registri.cella(reg.n)]) : []]
+    .filter((_, n) => lastre[n]!.offsetParent)); // una lastra nascosta dal layout non interrompe il raggio
 }
 /** Porta in vista, in ogni lastra, il punto in cui è la macchina. */
 function segui(): void {
