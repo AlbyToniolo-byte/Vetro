@@ -72,10 +72,10 @@ export class Colonne {
     c.origini.forEach((o, k) => {
       if (o.funzione !== nome) return;
       const t = testo[k]!, ind = indirizzi.get(k + 1) ?? [];
-      if (t.endsWith(':')) { out.push(h('div', { class: 'blocco' }, t)); return; }
+      if (t.endsWith(':')) { out.push(h('div', { class: 'blocco' }, t.replace(`.L_${nome}_`, 'B'))); return; }
       if (!ind.length) return;
       const el = h('div', { class: 'r', 'data-id': k + 1 }, h('span', { class: 'ind' }, esa(ind[0]!).slice(-5)),
-        h('span', { class: 'esa', title: ind.length > 1 ? `${ind.length} istruzioni macchina` : null }, esa(vista.getUint32(ind[0]! - c.programma.base, true)) + (ind.length > 1 ? '+' : '')), h('span', { class: 'istr' }, t.trim()));
+        h('span', { class: 'esa', title: ind.length > 1 ? `${ind.length} istruzioni macchina` : null }, esa(vista.getUint32(ind[0]! - c.programma.base, true)) + (ind.length > 1 ? '+' : '')), h('span', { class: 'istr' }, t.trim().replace(`.L_${nome}_`, 'B')));
       this.elAsm.set(k + 1, el); out.push(el);
     });
     this.asm.replaceChildren(...out);

@@ -32,25 +32,28 @@ select { max-width: 100%; }
 code, pre, .righe, .editor, .reg, .esadump, .variabile, .pila, .pc, .gantt, .insiemi, .eseguita b { font-family: 'Recursive Variable', ui-monospace, monospace; font-variation-settings: 'MONO' 1; font-size: 13px; }
 
 #app { display: flex; flex-direction: column; height: 100dvh; min-height: 640px; }
-.barra { display: flex; align-items: center; gap: 10px 18px; padding: 10px 16px; flex-wrap: wrap; }
+.barra { display: flex; align-items: center; gap: 8px 14px; padding: 10px 16px; flex-wrap: wrap; }
 .barra h1 { font-size: 25px; font-weight: 850; line-height: 1; font-variation-settings: 'CASL' 1; letter-spacing: -.02em; }
+.barra button, .barra select { padding-inline: 8px; }
 .comandi { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.ottimizza { display: flex; align-items: center; gap: 4px 12px; margin-left: auto; flex-wrap: wrap; }
+.ottimizza { display: flex; align-items: center; gap: 4px 10px; margin-left: auto; flex-wrap: wrap; }
 .ottimizza legend { float: left; font-weight: 700; margin-right: 4px; }
 .ottimizza label { display: inline-flex; align-items: center; gap: 5px; min-height: 24px; cursor: pointer; }
 input[type=checkbox], input[type=radio] { accent-color: var(--taglio); width: 16px; height: 16px; margin: 0; }
 main { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0 16px 14px; }
-.cosa { padding-bottom: 8px; color: var(--tenue); min-height: 28px; }
+.cosa { flex: 1 1 380px; color: var(--tenue); }
+.piano { flex: 1; min-height: 0; display: flex; }
+.piano main { min-width: 0; }
 .linguette { display: none; }
 
 /* Le lastre: distanziate, perché nello spazio tra l'una e l'altra passa il raggio. */
-.percorso { position: relative; flex: 1.55; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, .85fr) minmax(0, 1fr) minmax(0, 1.12fr) 312px; gap: 34px; }
+.percorso { position: relative; flex: 1.55; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, .82fr) minmax(0, 1fr) minmax(0, 1.16fr) 306px; gap: 30px; }
 .lastra { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--lastra); border-left: 5px solid var(--taglio); border-radius: 2px 0 0 2px; }
 .lastra > header, .macchina > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 34px; padding: 2px 6px 2px 10px; }
 .lastra > header select { min-height: 26px; padding: 0 4px; border-color: var(--linea); font-size: 13px; min-width: 0; flex-shrink: 1; }
 .scorri { flex: 1; overflow: auto; min-height: 0; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--linea) transparent; }
 .raggio { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
-.raggio path { fill: var(--raggio); opacity: .3; }
+.raggio path { fill: var(--raggio); opacity: .42; }
 
 .righe { padding-bottom: 40px; }
 .r { height: var(--riga); line-height: var(--riga); white-space: pre; padding: 0 8px 0 calc(10px + var(--prof, 0) * 11px); display: flex; gap: 10px; min-width: max-content; }
@@ -135,6 +138,25 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0
 table { border-collapse: collapse; } .confronto table { width: 100%; margin-top: 8px; } .confronto th, .confronto td { text-align: right; padding: 4px 10px; font-variant-numeric: tabular-nums; border-bottom: 1px solid var(--linea); } .confronto th:first-child { text-align: left; }
 .confronto .barra { position: relative; display: table-cell; width: 26%; padding: 4px 0; } .confronto .barra i { position: absolute; inset: 5px auto 5px 0; background: var(--f-wb); } .confronto .barra span { position: relative; padding-left: 8px; float: left; }
 
+/* Sistema operativo: il banco sopra, le lastre sotto. */
+.banco { display: none; }
+.modo-sistema .banco { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.15fr) minmax(0, 1fr); gap: 16px; flex: 1.25; min-height: 0; margin-bottom: 14px; }
+.modo-sistema .percorso { flex: 1; } .modo-sistema .sotto, .modo-sistema .ottimizza, .modo-sistema .barra > select { display: none; }
+.schermo { flex: 1; min-height: 0; overflow: auto; padding: 4px 10px; white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: thin; }
+.terminale form { display: flex; gap: 6px; padding: 6px 10px; } .terminale input { flex: 1; min-width: 0; font-variation-settings: 'MONO' 1; } .scorciatoie { padding: 0 10px 8px; }
+.dentro { padding: 2px 10px 12px; } .dentro h3 { margin: 12px 0 4px; } .dentro canvas { width: 100%; height: auto; display: block; }
+.processi table { width: 100%; font-size: 13px; } .processi th, .processi td { text-align: left; padding: 2px 6px 2px 0; font-variant-numeric: tabular-nums; } .processi thead th { color: var(--tenue); font-weight: 500; } .processi tbody th { white-space: nowrap; }
+.processi .attiva { background: var(--velo); } .tassello { display: inline-block; width: 11px; height: 11px; margin-right: 6px; }
+.stallo:not(:empty) { margin-top: 10px; padding: 8px 10px; background: var(--raggio); color: var(--scritta-raggio); font-weight: 650; }
+.semafori { font-size: 13px; } .pagine { display: grid; grid-template-columns: repeat(5, auto); justify-content: start; gap: 0 10px; font-size: 12.5px; font-variation-settings: 'MONO' 1; } .pagine > div { display: contents; }
+
+/* Guida agli esperimenti */
+.guida { display: none; } .con-guida .guida { display: flex; width: 350px; flex: none; margin: 0 0 14px 16px; }
+.guida ul { list-style: none; padding: 0; margin: 0; } .guida li > button:not(.primario) { display: grid; gap: 2px; width: 100%; text-align: left; border: 0; border-top: 1px solid var(--linea); border-radius: 0; padding: 9px 4px; } .guida li span { color: var(--tenue); }
+.guida h3 { font-size: 17px; } .guida ol { padding-left: 20px; margin: 10px 0; } .guida ol li { margin-bottom: 16px; } .guida ol button { margin: 6px 0; } .domanda { font-weight: 650; }
+.guarda { border-left: 3px solid var(--raggio); padding-left: 10px; } details { border-top: 1px solid var(--linea); padding: 8px 0; } details p { margin-top: 8px; } summary { cursor: pointer; font-weight: 650; min-height: 24px; } .quesito { margin-left: 12px; } .quesito summary { font-weight: 450; }
+
+@media (max-width: 1500px) and (min-width: 901px) { .con-guida .lastra.albero, .con-guida .lastra.ir { display: none; } .con-guida .percorso { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 306px; } .con-guida .modi ~ .principali { order: 0; } }
 @media (max-width: 1250px) and (min-width: 901px) {
   .percorso { grid-template-columns: 1.3fr 1fr 1.1fr 280px; gap: 26px; } .lastra.albero { display: none; }
 }
@@ -151,5 +173,8 @@ table { border-collapse: collapse; } .confronto table { width: 100%; margin-top:
   .sotto { display: flex; flex-direction: column-reverse; gap: 12px; } .cassetto { min-height: 300px; } .console { min-height: 180px; }
   .pipeline, .caches { grid-template-columns: minmax(0, 1fr); } .campo code { font-size: 9.5px; }
   .esadump, .confronto > div { overflow-x: auto; }
+  .modi { width: 100%; } .cosa { flex-basis: 100%; }
+  .piano { display: block; } .con-guida .guida { width: auto; margin: 0 10px 12px; } .guida .scorri { overflow: visible; }
+  .modo-sistema .banco { display: flex; flex-direction: column; } .terminale { height: 60dvh; } .banco .dentro { overflow: visible; overflow-x: auto; }
 }
 @media (prefers-reduced-motion: no-preference) { .raggio path { transition: opacity .12s; } button { transition: background .12s; } }

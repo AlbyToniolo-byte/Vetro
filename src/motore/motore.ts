@@ -86,8 +86,9 @@ export class Motore {
     if (unita === 'istruzione') { this.rifai(n - 1); return; }
     // Si cercano gli istanti in cui comincia una riga, e si sceglie l'ultimo prima di adesso.
     const limite = unita === 'scavalca' ? this.pila.length : Infinity;
-    let scelto = 0, riga: number | null = null, prof = -1;
-    this.ripeti(0);
+    let riga: number | null = null, prof = -1;
+    this.ripeti(this.inizioRicerca(n));
+    let scelto = this.m.istruzioni;
     while (this.m.istruzioni < n && this.viva) {
       const r = this.riga();
       if (r !== null && this.pila.length <= limite && (r !== riga || this.pila.length !== prof)) { scelto = this.m.istruzioni; riga = r; prof = this.pila.length; }
@@ -95,16 +96,20 @@ export class Motore {
     }
     this.rifai(scelto);
   }
+  protected inizioRicerca(_n: number): number { return 0; }
   private prossimoIngresso = 0;
-  private passoConIngressi(): void {
+  /** Riscrive i tasti già premuti a questo punto della storia; restituisce quando arriveranno i prossimi. */
+  protected ridaiIngressi(): number {
     while (this.prossimoIngresso < this.ingressi.length && this.ingressi[this.prossimoIngresso]!.a <= this.m.istruzioni) this.m.metti(this.ingressi[this.prossimoIngresso++]!.testo);
-    this.passo();
+    return this.ingressi[this.prossimoIngresso]?.a ?? Infinity;
   }
+  private passoConIngressi(): void { this.ridaiIngressi(); this.passo(); }
   private ripeti(n: number): void {
     // shortcut: rifà la storia dall'inizio (circa 1 s per milione di istruzioni); se servirà più lungo, istantanee periodiche con Macchina.salva()
     this.avvia(); this.prossimoIngresso = 0;
-    while (this.m.istruzioni < n && this.viva) this.passoConIngressi();
+    this.percorri(n);
   }
+  protected percorri(n: number): void { while (this.m.istruzioni < n && this.viva) this.passoConIngressi(); }
   private rifai(n: number): void {
     this.ripeti(n);
     // Tornando indietro, ciò che è stato scritto dopo quell'istante non è ancora successo.

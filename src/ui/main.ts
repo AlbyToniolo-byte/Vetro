@@ -14,6 +14,10 @@ import { h, inVista, numero } from './dom.ts';
 import { ALTEZZA_RIGA, Editor } from './editor.ts';
 import { ESEMPI } from './esempi.ts';
 import { pannelloCache, pannelloConfronto, pannelloIstruzione, pannelloMemoria, pannelloPipeline, pannelloRegistri } from './pannelli.ts';
+import { Banco } from './sistema.ts';
+import { guida } from './guida.ts';
+import { ESPERIMENTI } from '../esperimenti/esperimenti.ts';
+import type { Azione } from '../esperimenti/tipi.ts';
 import { disegnaRaggio } from './raggio.ts';
 import type { Fascia } from './raggio.ts';
 
@@ -38,8 +42,9 @@ const editor = new Editor({
 });
 const colonne = new Colonne(l => punta(l));
 const elErrori = h('div', { class: 'errori', role: 'status' });
-const sceltaFunzione = h('select', { 'aria-label': 'Funzione mostrata', onchange: () => { colonne.mostra(sceltaFunzione.value); ridisegna(); } });
-const primaDopo = h('button', { type: 'button', class: 'piccolo', 'aria-pressed': false, onclick: () => { colonne.prima = !colonne.prima; primaDopo.setAttribute('aria-pressed', String(colonne.prima)); colonne.mostra(colonne.funzione, true); ridisegna(); } }, 'prima di ottimizzare');
+const sceltaFunzione = h('select', { 'aria-label': 'Funzione mostrata', onchange: () => { apriFunzione(sceltaFunzione.value); ridisegna(); } });
+const primaDopo = h('button', { type: 'button', class: 'piccolo', 'aria-pressed': false, onclick: () => { colonne.prima = !colonne.prima; primaDopo.setAttribute('aria-pressed', String(colonne.prima)); colonne.mostra(colonne.funzione, true); ridisegna(); } }, 'prima');
+primaDopo.title = 'Mostra il codice intermedio com\'era prima delle ottimizzazioni';
 const titoloSorgente = h('h2', {}, 'Sorgente');
 const lastra = (classe: string, testa: (Node | null)[], corpo: Node, coda?: Node) => h('section', { class: `lastra ${classe}` }, h('header', {}, testa), corpo, coda);
 const registri = pannelloRegistri(i => { apriScheda('memoria'); chiedi({ t: 'memoria', inizio: (i & ~15) >>> 0 }); }), istruzione = pannelloIstruzione();
@@ -60,10 +65,13 @@ const linguette = h('div', { class: 'linguette', role: 'group', 'aria-label': 'L
 let config: ConfigTempi = CONFIG_TEMPI;
 const cambiaTempi = (c: ConfigTempi) => { config = c; chiedi({ t: 'tempi', config }); };
 const memoria = pannelloMemoria(i => chiedi({ t: 'memoria', inizio: i }));
-const pipeline = pannelloPipeline(config, c => cambiaTempi({ ...config, forwarding: c.forwarding, salti: c.salti }));
-const cache = pannelloCache(config, c => cambiaTempi({ ...config, dati: c.dati, istruzioni: c.istruzioni }));
+const nuovaPipeline = () => pannelloPipeline(config, c => cambiaTempi({ ...config, forwarding: c.forwarding, salti: c.salti }));
+const nuovaCache = () => pannelloCache(config, c => cambiaTempi({ ...config, dati: c.dati, istruzioni: c.istruzioni }));
+let pipeline = nuovaPipeline(), cache = nuovaCache();
 const confronto = pannelloConfronto(() => chiedi({ t: 'confronta', sorgente: mio }));
-const SCHEDE = { memoria: ['Memoria', memoria.el], pipeline: ['Pipeline', pipeline.el], cache: ['Cache', cache.el], confronto: ['Prima e dopo', confronto.el] } as const;
+const SCHEDE = { memoria: ['Memoria', () => memoria.el], pipeline: ['Pipeline', () => pipeline.el], cache: ['Cache', () => cache.el], confronto: ['Prima e dopo', () => confronto.el] } as const;
+/** Un esperimento cambia la configurazione da fuori: i comandi dei pannelli vanno ricreati con i valori nuovi. */
+function rifaiPannelliTempi(): void { pipeline = nuovaPipeline(); cache = nuovaCache(); }
 type Scheda = keyof typeof SCHEDE;
 let scheda: Scheda = 'pipeline';
 const corpoScheda = h('div', { class: 'corpo-scheda', id: 'corpo-scheda', role: 'tabpanel', tabindex: 0 });
@@ -74,7 +82,7 @@ const barraSchede = h('div', { class: 'schede', role: 'tablist', 'aria-label': '
   } }, SCHEDE[k][0])));
 function apriScheda(k: Scheda): void {
   scheda = k;
-  corpoScheda.replaceChildren(SCHEDE[k][1]); corpoScheda.setAttribute('aria-labelledby', 'scheda-' + k);
+  corpoScheda.replaceChildren(SCHEDE[k][1]()); corpoScheda.setAttribute('aria-labelledby', 'scheda-' + k);
   (Object.keys(SCHEDE) as Scheda[]).forEach(x => { const b = barraSchede.querySelector('#scheda-' + x)!; b.setAttribute('aria-selected', String(x === k)); b.setAttribute('tabindex', x === k ? '0' : '-1'); });
   aggiornaScheda();
 }
@@ -86,7 +94,7 @@ const console_ = h('section', { class: 'console' }, h('h2', {}, 'Uscita'), testo
   h('form', { onsubmit: (e: Event) => { e.preventDefault(); chiedi({ t: 'ingresso', testo: ingresso.value + '\n' }); ingresso.value = ''; } }, ingresso, h('button', { type: 'submit', class: 'piccolo' }, 'Invia')));
 
 // ---- Comandi ----
-const VELOCITA = [['4', '4 al secondo'], ['60', '60 al secondo'], ['2000', '2000 al secondo'], ['Infinity', 'al massimo']] as const;
+const VELOCITA = [['4', '4 al secondo'], ['60', '60 al secondo'], ['2000', '2000 al secondo'], ['500000', 'mezzo milione'], ['Infinity', 'al massimo']] as const;
 const velocita = h('select', { 'aria-label': 'Velocità di esecuzione', onchange: () => { if (vista?.inCorso) corri(); } }, VELOCITA.map(([v, t]) => h('option', { value: v, selected: v === '60' }, t)));
 const corri = () => chiedi({ t: 'esegui', perSecondo: Number(velocita.value) });
 const vai = () => { if (vista?.inCorso) chiedi({ t: 'pausa' }); else { if (finita()) chiedi({ t: 'azzera' }); corri(); } };
@@ -106,17 +114,46 @@ window.addEventListener('keydown', e => {
   if (b && !b.disabled && b.offsetParent) { e.preventDefault(); b.click(); }
 });
 const OTT: [keyof Opzioni, string][] = [['costanti', 'costanti'], ['sottoespressioni', 'sottoespressioni'], ['codiceMorto', 'codice morto'], ['registri', 'registri']];
-const sceltaEsempio = h('select', { 'aria-label': 'Programma', onchange: () => { const e = ESEMPI[Number(sceltaEsempio.value)]; if (!e) return; mio = e.sorgente; ricorda(mio); cosa.textContent = e.cosa; editor.fermate.clear(); chiedi({ t: 'fermate', righe: [] }); editor.metti(mio); editor.scorri.scrollTop = 0; compila(); } },
+const sceltaEsempio = h('select', { 'aria-label': 'Programma', onchange: () => { const e = ESEMPI[Number(sceltaEsempio.value)]; if (!e) return; mio = e.sorgente; ricorda(mio); descrivi(); editor.fermate.clear(); chiedi({ t: 'fermate', righe: [] }); editor.metti(mio); editor.scorri.scrollTop = 0; compila(); } },
   h('option', { value: '' }, 'il tuo programma'), ESEMPI.map((e, n) => h('option', { value: n }, e.nome)));
 const cosa = h('p', { class: 'cosa' });
-const barra = h('header', { class: 'barra' }, h('h1', {}, 'Vetro'), sceltaEsempio,
-  h('div', { class: 'comandi principali', role: 'group', 'aria-label': 'Esecuzione' }, bIndietro, bIstruzione, bRiga, bScavalca, bEsegui, velocita, bAzzera),
+const COSA_SISTEMA = 'Kernel, shell e programmi sono scritti nel linguaggio di Vetro. Metti in pausa e avanza di una riga: le lastre seguono il kernel o il processo in esecuzione.';
+const banco = new Banco(testo => { chiedi({ t: 'ingresso', testo }); if (!vista?.inCorso) corri(); });
+const bModo = { programma: h('button', { type: 'button', 'aria-pressed': true, onclick: () => cambiaModo(false) }, 'Programma'), sistema: h('button', { type: 'button', 'aria-pressed': false, onclick: () => cambiaModo(true) }, 'Sistema operativo') };
+function cambiaModo(si: boolean): void {
+  if (si === sistema) return;
+  sistema = si;
+  bModo.programma.setAttribute('aria-pressed', String(!si)); bModo.sistema.setAttribute('aria-pressed', String(si));
+  document.body.classList.toggle('modo-sistema', si);
+  errori = []; elErrori.replaceChildren(); mostrata = ''; uscita = ''; vista = null;
+  editor.fermate.clear(); chiedi({ t: 'fermate', righe: [] });
+  velocita.value = si ? 'Infinity' : '60';
+  if (si) { cosa.textContent = COSA_SISTEMA; chiedi({ t: 'accendi' }); corri(); }
+  else { descrivi(); editor.metti(mio); compila(); }
+}
+function agisci(a: Azione): void {
+  if (a.k === 'comando') { cambiaModo(true); chiedi({ t: 'ingresso', testo: a.testo === '\x03' ? a.testo : a.testo + '\n' }); corri(); return; }
+  cambiaModo(false);
+  mio = a.sorgente; ricorda(mio); descrivi(); editor.metti(mio);
+  opzioni = { ...NESSUNA, ...a.ottimizzazioni };
+  document.querySelectorAll<HTMLInputElement>('.ottimizza input').forEach((x, n) => { x.checked = opzioni[OTT[n]![0]]; });
+  cambiaTempi({ ...CONFIG_TEMPI, ...a.tempi }); rifaiPannelliTempi();
+  apriScheda(a.scheda); compila();
+  if (a.scheda === 'confronto') confronto.avvia(); else { velocita.value = 'Infinity'; corri(); }
+}
+const elGuida = guida(ESPERIMENTI, agisci, () => mostraGuida(false));
+const bGuida = h('button', { type: 'button', 'aria-pressed': false, onclick: () => mostraGuida(bGuida.getAttribute('aria-pressed') !== 'true') }, 'Esperimenti');
+function mostraGuida(si: boolean): void { bGuida.setAttribute('aria-pressed', String(si)); document.body.classList.toggle('con-guida', si); ridisegna(); if (!si) bGuida.focus(); }
+const barra = h('header', { class: 'barra' }, h('h1', {}, 'Vetro'), h('div', { class: 'comandi modi', role: 'group', 'aria-label': 'Cosa far girare' }, bModo.programma, bModo.sistema, bGuida), sceltaEsempio,
+  h('div', { class: 'comandi principali', role: 'group', 'aria-label': 'Esecuzione' }, bIndietro, bIstruzione, bRiga, bScavalca, bEsegui, velocita, bAzzera), cosa,
   h('fieldset', { class: 'ottimizza' }, h('legend', {}, 'Ottimizza'), OTT.map(([k, t]) => h('label', {}, h('input', { type: 'checkbox', onchange: (e: Event) => { opzioni = { ...opzioni, [k]: (e.target as HTMLInputElement).checked }; compila(); } }), t))));
 
-document.getElementById('app')!.append(barra, h('main', {}, cosa, linguette, percorso, h('div', { class: 'sotto' }, h('div', { class: 'cassetto' }, barraSchede, corpoScheda), console_)));
+document.getElementById('app')!.append(barra, h('div', { class: 'piano' }, elGuida, h('main', {}, banco.el, linguette, percorso, h('div', { class: 'sotto' }, h('div', { class: 'cassetto' }, barraSchede, corpoScheda), console_))));
 
 // ---- Aggiornamenti ----
-function compila(): void { clearTimeout(attesa); chiedi({ t: 'compila', sorgente: mio, ottimizzazioni: opzioni }); }
+/** Dice che programma è aperto e che cosa ha di interessante. */
+function descrivi(): void { const n = ESEMPI.findIndex(e => e.sorgente === mio); sceltaEsempio.value = n < 0 ? '' : String(n); cosa.textContent = ESEMPI[n]?.cosa ?? 'Scrivi: ogni modifica viene ricompilata da sola.'; }
+function compila(): void { clearTimeout(attesa); if (sistema) return; chiedi({ t: 'compila', sorgente: mio, ottimizzazioni: opzioni }); }
 
 function mettiUnita(nome: string): void {
   if (mostrata === nome || !unita[nome]) return;
@@ -125,6 +162,12 @@ function mettiUnita(nome: string): void {
   if (sistema || editor.testo !== sorgenti[nome]) editor.metti(sorgenti[nome] ?? '', sistema);
   sceltaFunzione.replaceChildren(...colonne.nomi().map(n => h('option', { value: n }, n)));
 }
+/** Apre una funzione in tutte le lastre, sorgente compreso. */
+function apriFunzione(nome: string): void {
+  colonne.mostra(nome); sceltaFunzione.value = colonne.funzione;
+  const d = colonne.c?.albero.dichiarazioni.find(x => x.k === 'funzione' && x.nome === nome);
+  if (d && document.activeElement !== editor.area) editor.mostra(d.pos.riga);
+}
 function punta(l: Legame | null): void { puntato = l; ridisegna(); }
 
 let richiesto = 0;
@@ -132,7 +175,7 @@ let richiesto = 0;
 function ridisegna(): void { richiesto ||= requestAnimationFrame(() => { richiesto = 0; disegna(); }); }
 
 function attuale(): Legame {
-  const r = vista && !finita() ? colonne.asmA(vista.pc) : null;
+  const r = vista && !finita() && !(sistema && vista.inCorso) ? colonne.asmA(vista.pc) : null;
   return r === null ? vuoto() : colonne.daAsm(r);
 }
 function disegna(): void {
@@ -148,7 +191,10 @@ function disegna(): void {
 }
 /** Porta in vista, in ogni lastra, il punto in cui è la macchina. */
 function segui(): void {
-  if (!vista || finita()) return;
+  // Al massimo della velocità il sistema cambia processo centinaia di volte tra un fotogramma e l'altro: seguirlo sarebbe solo sfarfallio.
+  if (sistema && vista?.inCorso) return;
+  // All'istante zero si lascia in vista main: _start è solo la chiamata che lo avvia.
+  if (!vista || finita() || vista.istruzioni === 0) return;
   const f = colonne.funzioneA(vista.pc);
   if (f !== colonne.funzione) { colonne.mostra(f); sceltaFunzione.value = f; }
   const l = attuale(), [n, i, a] = colonne.accendi(l, 'attiva');
@@ -169,9 +215,10 @@ function mostraStato(v: Vista): void {
 worker.onmessage = ({ data: r }: MessageEvent<Risposta>) => {
   switch (r.t) {
     case 'compilato': {
+      if (sistema !== ('kernel' in r.unita)) return;
       unita = r.unita; sorgenti = r.sorgenti; errori = []; elErrori.replaceChildren();
       const f = colonne.funzione; mostrata = ''; mettiUnita(Object.keys(unita)[0]!);
-      colonne.mostra(colonne.nomi().includes(f) ? f : 'main'); sceltaFunzione.value = colonne.funzione;
+      apriFunzione(colonne.nomi().includes(f) ? f : sistema ? 'trap_kernel' : 'main');
       confronto.vecchio(); break;
     }
     case 'errori':
@@ -182,11 +229,12 @@ worker.onmessage = ({ data: r }: MessageEvent<Risposta>) => {
       for (const b of [bIstruzione, bRiga, bScavalca, bIndietro]) b.disabled = true;
       ridisegna(); break;
     case 'vista':
-      if (errori.length) return;
+      if (errori.length || sistema !== (r.vista.sistema !== null)) return; // risposta di un modo appena lasciato
       vista = r.vista;
       if (vista.uscitaDaCapo) uscita = '';
-      if (vista.uscita || vista.uscitaDaCapo) { uscita = (uscita + vista.uscita).slice(-60_000); testoUscita.textContent = uscita; testoUscita.scrollTop = testoUscita.scrollHeight; }
-      mettiUnita(vista.unita);
+      if (vista.uscita || vista.uscitaDaCapo) { uscita = (uscita + vista.uscita).slice(-60_000); testoUscita.textContent = uscita; testoUscita.scrollTop = testoUscita.scrollHeight; if (sistema) banco.scrivi(uscita); }
+      if (sistema) banco.mostra(vista);
+      if (!sistema || !vista.inCorso) mettiUnita(vista.unita);
       registri.mostra(vista, colonne.c); istruzione.mostra(vista, colonne.c); aggiornaScheda(); mostraStato(vista);
       segui(); ridisegna(); break;
     case 'confronto': confronto.metti(r.righe); break;
@@ -195,6 +243,5 @@ worker.onmessage = ({ data: r }: MessageEvent<Risposta>) => {
 };
 
 document.documentElement.style.setProperty('--riga', ALTEZZA_RIGA + 'px');
-const es = ESEMPI.findIndex(e => e.sorgente === mio);
-sceltaEsempio.value = es < 0 ? '' : String(es); cosa.textContent = ESEMPI[es]?.cosa ?? '';
+descrivi();
 apriScheda(scheda); editor.metti(mio); compila();

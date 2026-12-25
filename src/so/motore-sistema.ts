@@ -41,6 +41,10 @@ export class MotoreSistema extends Motore {
     return this.viva;
   }
 
+  // Rifare la storia del sistema con gli eventi sarebbe lento: si corre fino a destinazione e si cerca la riga solo nell'ultimo tratto.
+  protected override percorri(n: number): void { while (this.m.istruzioni < n && this.viva) this.m.esegui(Math.min(n, this.ridaiIngressi()) - this.m.istruzioni); this.ridaiIngressi(); }
+  protected override inizioRicerca(n: number): number { return Math.max(0, n - 20_000); }
+
   // ---- Lettura delle strutture del kernel, usando i tipi del suo stesso sorgente ----
   private ind(nome: string): number { return this.unita.kernel!.programma.simboli.get(nome)!; }
   private int(ind: number): number { const o = ind - RAM_BASE; return o >= 0 && o + 4 <= this.m.ram.length ? this.dati.getInt32(o, true) : 0; }

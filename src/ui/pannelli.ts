@@ -166,10 +166,11 @@ export function pannelloCache(config: ConfigTempi, cambia: (c: ConfigTempi) => v
 }
 
 // ---- Confronto prima e dopo ----
-export function pannelloConfronto(chiedi: () => void): { el: HTMLElement; metti: (r: RigaConfronto[]) => void; vecchio: () => void } {
-  const corpo = h('div', {}), avvio = h('button', { type: 'button', onclick: () => { avvio.disabled = true; avvio.textContent = 'Misuro…'; chiedi(); } }, 'Misura questo programma');
+export function pannelloConfronto(chiedi: () => void): { el: HTMLElement; metti: (r: RigaConfronto[]) => void; vecchio: () => void; avvia: () => void } {
+  const avvia = () => { avvio.disabled = true; avvio.textContent = 'Misuro…'; chiedi(); };
+  const corpo = h('div', {}), avvio = h('button', { type: 'button', onclick: avvia }, 'Misura questo programma');
   const pronto = () => { avvio.disabled = false; avvio.textContent = 'Misura questo programma'; };
-  return { el: h('section', { class: 'confronto' }, h('div', { class: 'comandi' }, avvio, h('span', { class: 'nota' }, 'Lo stesso sorgente viene eseguito sei volte, una per combinazione. Il risultato deve restare identico.')), corpo),
+  return { el: h('section', { class: 'confronto' }, h('div', { class: 'comandi' }, avvio, h('span', { class: 'nota' }, 'Lo stesso sorgente viene eseguito sei volte, una per combinazione. Il risultato deve restare identico.')), corpo), avvia,
     vecchio() { pronto(); corpo.replaceChildren(); },
     metti(righe) {
       pronto();
