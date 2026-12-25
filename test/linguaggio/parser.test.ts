@@ -201,7 +201,7 @@ test('errore di lessico e di sintassi insieme, in ordine di posizione', () => {
   const d = errori('int main() { int a = 4294967296; int b = ; }');
   assert.equal(d.length, 2);
   assert.match(d[0].messaggio, /troppo grande/);
-  assert.match(d[1].messaggio, /atteso un'espressione/);
+  assert.match(d[1].messaggio, /manca un'espressione/);
 });
 
 test('tipo atteso: tipo mancante nei parametri', () => {
