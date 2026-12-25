@@ -434,27 +434,56 @@ function unGiroMorto(f: FunzioneIR): FunzioneIR {
     }
   }
 
-  // 4. Istruzioni morte, all'indietro con i vivi in uscita. Una chiamata resta sempre; se il suo risultato non serve, dst diventa null.
-  const uscitaVivi = viviInUscita({ ...f, blocchi });
-  blocchi = blocchi.map(b => {
-    const vivo = new Set<Vreg>(uscitaVivi.get(b.id));
-    for (const v of usi(b.fine)) vivo.add(v);
-    const istr: IstrIR[] = [];
-    for (let n = b.istr.length - 1; n >= 0; n--) {
-      let i = b.istr[n]!;
-      if ((i.k === 'chiama' || i.k === 'sistema') && i.dst !== null && !vivo.has(i.dst)) i = { ...i, dst: null };
-      const d = definito(i);
-      const autocopia = i.k === 'copia' && i.a.k === 'v' && i.a.v === i.dst;
-      if (autocopia || (d !== null && !vivo.has(d) && SENZA_EFFETTI(i))) continue;
-      if (d !== null) vivo.delete(d);
-      for (const v of usi(i)) vivo.add(v);
-      istr.push(i);
+  // 4. Istruzioni morte. Idea: passate all'indietro sui blocchi, nell'ordine inverso, con i vivi in uscita presi
+  // dai successori già aggiornati. Così una catena di calcoli morti che attraversa più blocchi si smonta in poche
+  // passate, invece di un blocco per giro. I vivi usati sono sovrastime: togliere istruzioni può solo ridurli,
+  // quindi togliere con una sovrastima è sicuro. Si ferma quando una passata non toglie più nulla.
+  const esce = viviInUscita({ ...f, blocchi });
+  const entra = new Map<number, Set<Vreg>>();
+  for (const b of blocchi) entra.set(b.id, passaIndietro(b, esce.get(b.id)!, false).entra);
+  for (let cambiato = true; cambiato;) {
+    cambiato = false;
+    for (let n = blocchi.length - 1; n >= 0; n--) {
+      const b = blocchi[n]!;
+      const uscita = new Set<Vreg>();
+      for (const s of successori(b.fine)) for (const v of entra.get(s)!) uscita.add(v);
+      const r = passaIndietro(b, uscita, true);
+      if (!uguali(entra.get(b.id)!, r.entra)) cambiato = true;
+      entra.set(b.id, r.entra);
+      if (r.blocco !== b) {
+        if (r.blocco.istr.length !== b.istr.length) cambiato = true;
+        blocchi[n] = r.blocco;
+      }
     }
-    istr.reverse();
-    return istr.length === b.istr.length && istr.every((x, n) => x === b.istr[n]) ? b : { ...b, istr };
-  });
+  }
   return { ...f, blocchi };
 }
+
+/**
+ * Una passata all'indietro di un blocco con i vivi in uscita `uscita`. Se `togli`, toglie le istruzioni morte
+ * (senza effetti e con destinazione non viva) e le auto-copie. Restituisce il blocco e i vivi in ingresso.
+ */
+function passaIndietro(b: Blocco, uscita: Set<Vreg>, togli: boolean): { blocco: Blocco; entra: Set<Vreg> } {
+  const vivo = new Set<Vreg>(uscita);
+  for (const v of usi(b.fine)) vivo.add(v);
+  const istr: IstrIR[] = [];
+  for (let n = b.istr.length - 1; n >= 0; n--) {
+    let i = b.istr[n]!;
+    // Una chiamata resta sempre; se il risultato non serve, dst diventa null.
+    if ((i.k === 'chiama' || i.k === 'sistema') && i.dst !== null && !vivo.has(i.dst)) i = { ...i, dst: null };
+    const d = definito(i);
+    const autocopia = i.k === 'copia' && i.a.k === 'v' && i.a.v === i.dst;
+    if (togli && (autocopia || (d !== null && !vivo.has(d) && SENZA_EFFETTI(i)))) continue;
+    if (d !== null) vivo.delete(d);
+    for (const v of usi(i)) vivo.add(v);
+    istr.push(i);
+  }
+  istr.reverse();
+  const cambiato = istr.length !== b.istr.length || istr.some((x, n) => x !== b.istr[n]);
+  return { blocco: cambiato ? { ...b, istr } : b, entra: vivo };
+}
+
+const uguali = (a: Set<Vreg>, b: Set<Vreg>): boolean => a.size === b.size && [...a].every(v => b.has(v));
 
 // ---------------------------------------------------------------------------------------------
 

@@ -3,7 +3,7 @@ import type { Compilato } from '../compilatore/compila.ts';
 import { disassembla } from '../cpu/disassembler.ts';
 import { decodifica } from '../cpu/decodifica.ts';
 import type { Evento, Formato } from '../contratti/macchina.ts';
-import { NOMI_REG } from '../contratti/macchina.ts';
+import { NOMI_REG, RAM_BASE, RAM_DIM } from '../contratti/macchina.ts';
 import type { CausaStallo, ConfigCache, ConfigTempi, Fase, RigaPipeline, StatoCache } from '../contratti/tempi.ts';
 import type { RigaConfronto, Vista } from '../motore/protocollo.ts';
 import { esa, h, numero, scelta } from './dom.ts';
@@ -20,15 +20,17 @@ const CAMPI: Record<Formato, [string, number][]> = { // nome, larghezza: dal bit
   J: [['imm[20|10:1|11|19:12]', 20], ['rd', 5], ['opcode', 7]],
   SYS: [['csr / funct12', 12], ['rs1', 5], ['funct3', 3], ['rd', 5], ['opcode', 7]],
 };
+/** Un numero che cade nella RAM è quasi certamente un indirizzo: in decimale con segno non direbbe nulla. */
+const leggibile = (n: number) => ((n >>> 0) >= RAM_BASE && (n >>> 0) <= RAM_BASE + RAM_DIM ? '0x' + esa(n) : String(n));
 function racconta(e: Evento): string {
   const i = e.istr, n = (r: number) => NOMI_REG[r]!;
   if (i.m === 'ecall' && e.modo === 3) return 'chiede un servizio all\'ospite';
   if (e.trap) return `trap: il controllo passa al gestore`;
-  if (e.mem) return e.mem.scrive ? `scrive ${e.mem.dopo} in memoria a 0x${esa(e.mem.ind)} (prima c'era ${e.mem.prima})` : `legge da 0x${esa(e.mem.ind)}: ${e.reg ? `${n(e.reg.n)} diventa ${e.reg.dopo}` : 'il valore va perso'}`;
+  if (e.mem) return e.mem.scrive ? `scrive ${leggibile(e.mem.dopo | 0)} in memoria a 0x${esa(e.mem.ind)} (prima c'era ${leggibile(e.mem.prima | 0)})` : `legge da 0x${esa(e.mem.ind)}: ${e.reg ? `${n(e.reg.n)} diventa ${leggibile(e.reg.dopo)}` : 'il valore va perso'}`;
   if (i.formato === 'B') return e.pcDopo === ((e.pc + 4) >>> 0) ? 'condizione falsa: prosegue con la successiva' : `condizione vera: salta a 0x${esa(e.pcDopo)}`;
   if (i.m === 'jal' || i.m === 'jalr') return `salta a 0x${esa(e.pcDopo)}${e.reg ? ` e ricorda in ${n(e.reg.n)} dove tornare` : ''}`;
   if (i.m === 'ecall') return 'chiede un servizio al sistema';
-  return e.reg ? `${n(e.reg.n)}: da ${e.reg.prima} a ${e.reg.dopo}` : 'non cambia nessun registro';
+  return e.reg ? `${n(e.reg.n)}: da ${leggibile(e.reg.prima)} a ${leggibile(e.reg.dopo)}` : 'non cambia nessun registro';
 }
 export function pannelloIstruzione(): Pannello {
   const el = h('section', { class: 'istruzione' });
@@ -52,7 +54,7 @@ export function pannelloRegistri(vai: (ind: number) => void): Pannello & { cella
   const variabili = h('div', { class: 'variabili' }), pila = h('ol', { class: 'pila' });
   const disegna = () => {
     const v = vista; if (!v) return;
-    v.regs.forEach((x, i) => { valori[i]!.textContent = esad ? esa(x) : String(x); celle[i]!.classList.toggle('zero', x === 0); celle[i]!.classList.toggle('attiva', v.evento?.reg?.n === i); });
+    v.regs.forEach((x, i) => { valori[i]!.textContent = esad ? esa(x) : leggibile(x); celle[i]!.classList.toggle('zero', x === 0); celle[i]!.classList.toggle('attiva', v.evento?.reg?.n === i); });
     pc.textContent = esa(v.pc);
   };
   const el = h('section', { class: 'macchina' },
