@@ -1,20 +1,50 @@
 # Vetro
 
-Un computer completo e trasparente che gira nel browser. Scrivi un programma e lo segui da codice sorgente ad albero sintattico, codice intermedio, assembly, istruzioni, registri, cache e memoria. Un raggio collega, a ogni passo, la stessa cosa vista ai diversi livelli. Con «Sistema operativo» parte un piccolo kernel con shell, scritto nel linguaggio di Vetro e compilato dal compilatore di Vetro.
+Si prova qui: <https://albytoniolo-byte.github.io/Vetro/>
+
+Un computer completo e trasparente che gira nel browser. Scrivi un programma e lo segui da codice sorgente ad albero sintattico, codice intermedio, assembly, istruzioni, registri, cache e memoria. Processore, assembler, compilatore, pipeline e sistema operativo sono scritti da zero in TypeScript, senza librerie che facciano da compilatore o da emulatore. Serve a ripassare Architettura, Sistemi Operativi e Algoritmi guardando le cose succedere.
+
+![Un programma fermo a metà: un raggio rosso collega la riga di sorgente al nodo dell'albero, all'istruzione intermedia, all'istruzione macchina e al registro appena scritto. Sotto, il diagramma della pipeline](docs/programma.jpg)
+
+## Che cosa ci puoi fare
+
+**Seguire un programma.** Avanzi di una riga o di una istruzione, e torni indietro. Un raggio collega la stessa cosa vista a ogni livello. Accendi le ottimizzazioni una per una e confronti istruzioni, accessi in memoria e cicli prima e dopo.
+
+**Guardare dentro la macchina.** Pipeline a 5 stadi con inoltro, stalli e previsione dei salti. Cache configurabile per capienza, linea, vie, sostituzione e scrittura, con i miss divisi in obbligati, di capacità e di conflitto.
+
+**Accendere un sistema operativo.** Kernel, shell e 13 programmi sono scritti nel linguaggio di Vetro e compilati dal suo compilatore. Ci sono processi con prelazione, memoria virtuale con page fault e copy-on-write, semafori, ereditarietà della priorità e un piccolo file system. Puoi metterlo in pausa ed esaminare il kernel riga per riga.
+
+![Il sistema operativo in stallo: il terminale, la tabella dei processi, l'avviso che mostra il cerchio di attese tra i cinque filosofi, la memoria fisica e, sotto, il codice del kernel in esecuzione](docs/sistema.jpg)
+
+**Fare esperimenti.** Quindici esperimenti guidati partono da una domanda, agiscono sulla macchina vera e spiegano il perché del risultato. I test controllano le misure principali.
+
+| Materia | Esperimenti |
+|---|---|
+| Sistemi operativi | stallo dei filosofi, inversione di priorità, page fault, scheduling, corsa critica, produttore e consumatore, cambio di contesto |
+| Architettura | località, miss di conflitto, miss di capacità, dipendenze e inoltro, previsione dei salti, ottimizzazioni del compilatore |
+| Algoritmi | ricerca lineare e binaria, lista e array |
+
+![L'esperimento sui miss di conflitto: a sinistra la domanda e i passi, in basso la cache dati con lo zero per cento di accessi trovati](docs/esperimento.jpg)
 
 ## Avvio
 
 Serve Node 24 o successivo.
 
 ```bash
+git clone https://github.com/AlbyToniolo-byte/Vetro.git
+cd Vetro
 npm install
-```
-
-```bash
 npm run dev
 ```
 
-Poi apri http://localhost:5200. Altri comandi: `npm test` (tutti i test), `npm run build` (controllo dei tipi e versione in `dist/`), `node strumenti/fuzz/avvia.ts 1 3000` (confronto su programmi casuali, dal seme 1).
+Poi apri <http://localhost:5200>. I caratteri sono inclusi: dopo `npm install` Vetro funziona anche senza rete.
+
+| Comando | Che cosa fa |
+|---|---|
+| `npm test` | esegue tutti i test, senza browser |
+| `npm run build` | controlla i tipi e crea la versione finale in `dist/` |
+| `npm run preview` | serve `dist/` per controllarla |
+| `node strumenti/fuzz/avvia.ts 1 200` | confronta 200 programmi casuali, dal seme 1 |
 
 Tasti, quando il cursore non è in un campo di testo: `E` esegui o pausa, `R` riga, `S` scavalca, `I` istruzione, `B` indietro, `A` da capo. Nelle lastre le frecce su e giù spostano il raggio. Dall'editor, Ctrl+Invio compila ed esegue; il numero di riga mette un punto di arresto.
 
@@ -46,6 +76,14 @@ Tre scelte reggono il resto.
 - **Il processore non sa di essere osservato.** Ogni istruzione produce un `Evento`; pipeline, cache e interfaccia lo leggono e basta. Per questo il modello dei tempi non può cambiare i risultati, e un test lo controlla.
 - **Tornare indietro vuol dire rifare.** La macchina è deterministica, tasti compresi: il timer conta istruzioni e non millisecondi. Un passo indietro riesegue la storia fino all'istante prima; sotto il sistema operativo riparte dall'istantanea più vicina.
 - **L'interprete dell'albero è un secondo parere.** Non condivide codice con IR, generatore e processore. Se il programma compilato dà un risultato diverso, uno dei due sbaglia.
+
+## Come viene verificato
+
+Un generatore scrive programmi casuali, sempre validi e senza comportamenti indefiniti. Ognuno viene eseguito dall'interprete dell'albero, dal codice compilato senza ottimizzazioni e da quello ottimizzato, più ogni ottimizzazione da sola. I risultati devono coincidere.
+
+Ne sono stati confrontati 5580 senza divergenze. Per controllare che il confronto non fosse cieco sono stati inseriti apposta 8 difetti nel compilatore e nel processore: ne scopriva 7, il generatore è stato esteso e ora li trova tutti. In caso di divergenza un riduttore accorcia il programma fino a un caso minimo.
+
+Si aggiungono 370 test: ogni istruzione con i suoi casi limite, il compilatore, i tempi della pipeline calcolati a mano, il sistema operativo comandato dalla shell.
 
 ## Il linguaggio
 
@@ -97,3 +135,8 @@ Funzioni predefinite per ogni programma: `stampa(int)`, `stampa_car(int)`, `stam
 - I file scritti dalla shell e il tuo sorgente restano salvati in questo browser. I programmi del disco invece sono ricompilati a ogni avvio.
 - Nel sistema operativo i punti di arresto valgono per il codice mostrato nel momento in cui li metti.
 - L'allocatore non divide la vita di una variabile: chi non trova un registro resta in memoria per tutta la funzione.
+- Provato solo con un browser basato su Chromium. Non ancora provato con Safari, Firefox, un telefono vero o un lettore di schermo.
+
+## Crediti
+
+Il carattere è [Recursive](https://github.com/arrowtype/recursive), con licenza SIL Open Font License 1.1.
