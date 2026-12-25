@@ -21,7 +21,7 @@ export interface IstantaneaMacchina {
   mtime: number; mtimecmp: number; istruzioni: number; esito: Esito; codiceUscita: number;
   guasto: { causa: number; valore: number; pc: number } | null; disco: Uint8Array;
   uscita: string; coda: number[]; discoSettore: number; discoIndirizzo: number;
-  tlbVpn: Int32Array; tlbFisico: Uint32Array; tlbFlag: Uint8Array;
+  tlbVpn: Int32Array; tlbFisico: Float64Array; tlbFlag: Uint8Array;
 }
 
 // Codice numerico per ogni istruzione: lo switch su numeri è molto più veloce del confronto di stringhe.
@@ -93,7 +93,8 @@ export class Macchina {
   private pool: Voce[] = [];
   // TLB piccola, a mappatura diretta: 16 voci. Contiene solo traduzioni già completate.
   private readonly tlbVpn = new Int32Array(16);
-  private readonly tlbFisico = new Uint32Array(16);
+  // Un indirizzo fisico Sv32 ha 34 bit: in un Uint32Array i due alti andrebbero persi e un accesso fuori RAM sembrerebbe valido.
+  private readonly tlbFisico = new Float64Array(16);
   private readonly tlbFlag = new Uint8Array(16);
   private uscita = '';
   private coda: number[] = [];

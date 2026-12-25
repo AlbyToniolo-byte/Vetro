@@ -107,7 +107,7 @@ class Macchina {
     let cur = BASE;
     for (const d of this.albero.dichiarazioni) {
       if (d.k === 'globale' && d.simbolo) {
-        cur = alinea(cur, allinTipo(d.tipo, S));
+        cur = alinea(cur, Math.max(4, allinTipo(d.tipo, S)));
         this.indirizziGlobali.set(d.simbolo.id, cur);
         cur += dimTipo(d.tipo, S);
       }
@@ -138,14 +138,14 @@ class Macchina {
       const f = this.funzioni[this.idxFunz.get(this.albero.funzioni.get(d.nome)!.id)!];
       let off = 0;
       for (const p of d.parametri) {
-        off = alinea(off, allinTipo(p.tipo, S));
+        off = alinea(off, Math.max(4, allinTipo(p.tipo, S)));
         this.offsetLocali.set(p.simbolo!.id, off);
         f.params.push({ off, tipo: p.tipo });
         off += dimTipo(p.tipo, S);
       }
       scorri(d.corpo, n => {
         if (n.k !== 'dichiara' || !n.simbolo) return;
-        off = alinea(off, allinTipo(n.tipo, S));
+        off = alinea(off, Math.max(4, allinTipo(n.tipo, S)));
         this.offsetLocali.set(n.simbolo.id, off);
         off += dimTipo(n.tipo, S);
       });
@@ -512,14 +512,19 @@ class Macchina {
     }
     return addr;
   }
+  /** Come il processore: una parola sta solo a indirizzi multipli di 4. */
+  private parola(addr: number, pos: Pos | null): number {
+    if ((addr & 3) !== 0) throw new ErroreRun(`un int sta solo a indirizzi multipli di 4 (indirizzo ${addr >>> 0})`, pos);
+    return this.controlla(addr, 4, pos);
+  }
   private ldi(addr: number, pos: Pos | null): number {
-    const a = this.controlla(addr, 4, pos);
+    const a = this.parola(addr, pos);
     return this.mem[a] | (this.mem[a + 1] << 8) | (this.mem[a + 2] << 16) | (this.mem[a + 3] << 24);
   }
   private ldc(addr: number, pos: Pos | null): number { return this.mem[this.controlla(addr, 1, pos)]; }
   private sti(addr: number, v: number, pos: Pos | null): number {
     const x = v | 0;
-    const a = this.controlla(addr, 4, pos);
+    const a = this.parola(addr, pos);
     this.mem[a] = x & 255;
     this.mem[a + 1] = (x >>> 8) & 255;
     this.mem[a + 2] = (x >>> 16) & 255;

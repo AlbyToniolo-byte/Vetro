@@ -440,6 +440,13 @@ int scrivi_file(struct Processo* p, struct Aperto* a, char* da, int n) {
     int inizio = a->pos % SETTORE;
     int pezzo = SETTORE - inizio;
     if (pezzo > n - fatti) pezzo = n - fatti;
+    // Prima i dati, poi il settore: se il puntatore è sbagliato il file resta com'era.
+    if (inizio) disco(settore_di(a->file, a->pos / SETTORE), (char*)buffer, 1);
+    else for (int i = 0; i < 128; i++) buffer[i] = 0;
+    if (!copia_da_utente(p, (char*)buffer + inizio, da + fatti, pezzo)) {
+      salva_dir(a->file);
+      return -1;
+    }
     int s;
     if (inizio == 0) {
       // Si entra in un settore nuovo: va agganciato in fondo alla catena.
@@ -451,17 +458,11 @@ int scrivi_file(struct Processo* p, struct Aperto* a, char* da, int n) {
         fat[ultimo] = s;
         salva_fat(ultimo);
       }
-      for (int i = 0; i < 128; i++) buffer[i] = 0;
-    } else {
-      s = settore_di(a->file, a->pos / SETTORE);
-      disco(s, (char*)buffer, 1);
-    }
-    int bene = copia_da_utente(p, (char*)buffer + inizio, da + fatti, pezzo);
+    } else s = settore_di(a->file, a->pos / SETTORE);
     disco(s, (char*)buffer, 2);
     fatti += pezzo;
     a->pos += pezzo;
     f->dim = a->pos;
-    if (!bene) return -1;
   }
   salva_dir(a->file);
   return fatti;
@@ -538,6 +539,7 @@ int duplica(struct Processo* padre) {
     int* da = pagina_di(padre->tabella[a]);
     int* verso = prendi_pagina();
     if (!verso) {
+      attiva(padre);                             // alcune sue pagine sono già passate in sola lettura
       libera_memoria(p);
       return -1;
     }
@@ -578,6 +580,7 @@ int duplica(struct Processo* padre) {
 }
 
 void ricalcola_priorita(int i);
+void eredita(int s);
 void togli_dalla_coda(int s, int i);
 void chiudi_semaforo(int s);
 
@@ -588,7 +591,10 @@ void termina_processo(int i, int codice) {
     *(int*)SPEGNI = codice;
     return;
   }
-  if (p->stato == SU_SEMAFORO) togli_dalla_coda(p->semaforo, i);
+  if (p->stato == SU_SEMAFORO) {
+    togli_dalla_coda(p->semaforo, i);
+    eredita(p->semaforo);                        // chi lo possiede non eredita più nulla da un morto
+  }
   for (int s = 0; s < MAX_SEM; s++) {
     if (semafori[s].possessore == i) semafori[s].possessore = -1;
     if (semafori[s].usato == p->pid) chiudi_semaforo(s);

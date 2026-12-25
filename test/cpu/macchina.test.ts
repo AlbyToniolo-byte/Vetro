@@ -690,3 +690,13 @@ test('li: ogni valore limite arriva intatto nel registro', () => {
   avvia(valori.map((v) => `li a0, ${v}\n${REC}`).join(''), r);
   valori.forEach((v, k) => assert.equal(r[k], v | 0, `li ${v}`));
 });
+
+test('una pagina mappata fuori dalla RAM intrappola sempre, anche quando la traduzione è già nella TLB', () => {
+  const m = new Macchina(), v = new DataView(m.ram.buffer);
+  m.carica(assembla('lw a0, 0(a1)\nlw a0, 0(a1)'));
+  // Tabella radice a 0x80001000, secondo livello a 0x80002000; pagina 0 = codice, pagina 1 = PPN 0x180000 (34 bit, fuori RAM).
+  v.setUint32(0x1000, (0x80002 << 10 | 1) >>> 0, true);
+  v.setUint32(0x2000, (0x80000 << 10 | 0xff) >>> 0, true); v.setUint32(0x2004, (0x180000 * 1024 + 0xff) >>> 0, true);
+  m.csr.satp = 0x80000000 | 0x80001; m.modo = 0; m.pc = 0; m.regs[11] = 0x1100; m.csr.mtvec = 0x80000100 | 0;
+  for (let k = 0; k < 2; k++) { m.passo(); assert.equal(m.csr.mcause, 5); m.modo = 0; m.pc = 0; }
+});

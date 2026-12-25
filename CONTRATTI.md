@@ -28,7 +28,7 @@ Operatori e precedenze come in C: `= += -= *= /= %= &= |= ^= <<= >>=`, `?:`, `||
 - `char` è senza segno e diventa `int` in ogni calcolo. Assegnare un `int` a un `char` tiene gli 8 bit bassi. Vale per assegnazione, inizializzazione, argomenti, `return` e cast. Il valore di `c = 300` è 44.
 - Parametro array = puntatore. `char s[] = "ciao"` e `int a[] = {1,2}` prendono la lunghezza dall'inizializzatore.
 - Puntatori: `p + n`, `n + p`, `p - n`, `p - q` (stesso tipo, in elementi), `p[i]`, confronti SENZA segno tra puntatori dello stesso tipo, confronto e assegnazione con la costante 0. Tra tipi diversi serve il cast. Cast ammessi: tra `int`, `char` e puntatori, in ogni direzione.
-- Struct: solo tramite campi e puntatori. Assegnarle, passarle o restituirle per valore è un errore, con suggerimento di usare un puntatore. Allineamento naturale, come in C.
+- Struct: solo tramite campi e puntatori. Assegnarle, passarle o restituirle per valore è un errore, con suggerimento di usare un puntatore. Allineamento naturale, come in C. Ogni variabile, anche `char[]`, comincia a un indirizzo multiplo di 4.
 - Una condizione accetta `int`, `char` o puntatore. `&&`, `||`, `!` e i confronti valgono 0 o 1.
 - `&x` segna `indirizzoPreso`; array e struct lo hanno sempre vero. Le funzioni non sono valori.
 - Al più 8 parametri. Funzioni usabili prima della loro definizione. Un nome di chiamata di sistema (`src/contratti/sistema.ts`) è una funzione predefinita, non ridefinibile.
@@ -41,13 +41,14 @@ Operatori e precedenze come in C: `= += -= *= /= %= &= |= ^= <<= >>=`, `?:`, `||
 - `a = b`: prima l'indirizzo di `a`, poi `b`, poi la scrittura. `a op= b`: indirizzo di `a`, lettura di `a`, valore di `b`, calcolo, scrittura. L'indirizzo si calcola una volta sola.
 - Un accesso a un indirizzo scritto come costante, `*(int*)0x10000000`, è un accesso a un dispositivo: avviene sempre, nell'ordine scritto, qualunque ottimizzazione sia attiva.
 - `return` mancante in una funzione non void: restituisce 0. `return` in `main` = codice di uscita.
+- Leggere o scrivere un `int` a un indirizzo non multiplo di 4 è un errore di esecuzione in tutti gli esecutori.
 - Restano indefiniti: accessi fuori dagli oggetti e lettura di locali non inizializzate.
 
 ## Convenzione di chiamata (ILP32)
 Argomenti in a0-a7, risultato in a0. Il chiamato conserva sp e s0-s11. sp è sempre multiplo di 16 e cresce verso il basso; niente frame pointer. t0, t1, t2 sono riservati al generatore di codice come appoggio e non sono mai assegnati a variabili.
 
 ## Chiamate di sistema
-`a7` = numero, `a0..a2` = argomenti, `ecall`, risultato in `a0`. Tutti gli altri registri sono conservati. Un programma nudo gira in modo macchina con base 0x80000000, stack in cima alla RAM, e le `ecall` sono servite dall'ospite tramite `Macchina.ambiente`.
+`a7` = numero, `a0..a2` = argomenti, `ecall`, risultato in `a0`. Tutti gli altri registri sono conservati. Un processo che termina non rilascia i semafori presi: come in POSIX, chi li aspetta resta fermo. Un programma nudo gira in modo macchina con base 0x80000000, stack in cima alla RAM, e le `ecall` sono servite dall'ospite tramite `Macchina.ambiente`.
 
 ## Memoria e trap
 Vedi `src/contratti/macchina.ts`. Il kernel gira in modo M con indirizzi fisici; i processi in modo U tradotti con Sv32 (`satp` bit 31 = attivo, bit 0-21 = PPN della tabella). Rispetto a RISC-V vero manca il modo S: la traduzione si applica direttamente al modo U. L'interruzione del timer è pendente se mtime >= mtimecmp ed è accettata se in modo U oppure se mstatus.MIE = 1, sempre con mie.MTIE = 1. `cycle` restituisce lo stesso valore di `instret`: esporre i cicli del modello dei tempi cambierebbe i risultati.

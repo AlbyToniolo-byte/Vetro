@@ -88,4 +88,21 @@ test('sottofondo, uccisione, e nessuna perdita dopo tanti programmi', () => {
   for (let i = 0; i < 25; i++) comando(s, 'ps\n');
   assert.equal(s.sistema().riquadri.filter(x => x === 0).length, libere);
 });
+const conProgramma = (sorgente: string) => { const s = MotoreSistema.accendi({ prova: sorgente }); comando(s, ''); return s; };
+test('chi eredita una priorità la perde se chi aspettava viene ucciso', () => {
+  const s = conProgramma(`int eff() { int d[6]; int io = pid(); for (int i = 0; processo(i, d) == 0; i++) if (d[0] == io) return d[3]; return -1; }
+    int main() { politica(2); int s = sem_crea(1); sem_giu(s); int f = fork(); if (f == 0) { priorita(0); sem_giu(s); return 0; }
+      dormi(3); int durante = eff(); termina(f); stampa(durante); stampa(eff()); politica(0); return 0; }`);
+  assert.match(comando(s, 'prova\n'), /\n02/);
+});
+test('una scrittura da un puntatore sbagliato non tocca il file', () => {
+  const s = conProgramma(`int main() { char b[8]; int f = apri("nuovo", 1); stampa(scrivi(f, "abc", 3)); stampa(scrivi(f, (char*)0x00100000, 600)); chiudi(f); f = apri("nuovo", 0); stampa(leggi(f, b, 8)); return 0; }`);
+  assert.match(comando(s, 'prova\n'), /\n3-13/);
+  assert.equal(s.sistema().file.find(f => f.nome === 'nuovo')!.dimensione, 3);
+});
+test('file lungo più settori: scritto a pezzi, riletto identico', () => {
+  const s = conProgramma(`int main() { char b[100]; int f = apri("lungo", 1); for (int i = 0; i < 30; i++) { for (int k = 0; k < 97; k++) b[k] = i * 7 + k; if (scrivi(f, b, 97) != 97) return 1; } chiudi(f);
+      f = apri("lungo", 0); int n = 0; char c; while (leggi(f, &c, 1) == 1) { char atteso = n / 97 * 7 + n % 97; if (c != atteso) return 2; n++; } stampa(n); return 0; }`);
+  assert.match(comando(s, 'prova\n'), /\n2910\n?\$/);
+});
 test('spegni', () => { const s = acceso(); assert.match(comando(s, 'spegni\n'), /Sistema spento/); assert.equal(s.m.esito, 'spenta'); assert.equal(s.m.codiceUscita, 0); });

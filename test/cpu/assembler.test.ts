@@ -370,3 +370,8 @@ test('righe: ogni parola emessa punta alla riga del testo, anche nelle pseudo', 
   assert.equal(p.righe.get(RAM_BASE + 16), 4);
   assert.equal(p.righe.get(RAM_BASE + 20), 5);
 });
+
+test('una dimensione che usa un simbolo definito dopo è un errore, non zero byte', () => {
+  assert.throws(() => assembla('.data\nbuf: .space N\n.equ N, 8'), (e: unknown) => e instanceof ErroreAsm && e.riga === 2 && /già definiti/.test(e.message));
+  assert.equal(assembla('.equ N, 8\n.data\nbuf: .space N\ndopo: .word 1').byte.length >= 12, true);
+});

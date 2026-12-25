@@ -487,9 +487,7 @@ function ampiezza(v: Voce, sim: Map<string, number>, addr: number): number {
         case '.byte': return v.ops.length;
         case '.ascii': case '.asciz': case '.string': return v.bytes?.length ?? 0;
         case '.zero': case '.space': {
-          // Un simbolo ancora ignoto dà 0 in questo giro: se resta ignoto, l'emissione lo segnala.
-          const n = valutaSicuro(v.testo, sim, addr, v.riga);
-          return n;
+          return valutaSicuro(v.testo, sim, addr, v.riga);
         }
         case '.align': case '.balign': {
           const a = valutaSicuro(v.testo, sim, addr, v.riga);
@@ -508,7 +506,7 @@ function valutaSicuro(testo: string, sim: Map<string, number>, punto: number, ri
     if (n < 0) throw new ErroreAsm(riga, `dimensione negativa: ${n}`);
     return n;
   } catch (e) {
-    if (e instanceof ErroreAsm && e.message.includes('simbolo non definito')) return 0;
+    if (e instanceof ErroreAsm && e.message.includes('simbolo non definito')) throw new ErroreAsm(riga, `${e.message}: una dimensione può usare solo simboli già definiti sopra`);
     throw e;
   }
 }
