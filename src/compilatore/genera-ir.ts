@@ -19,6 +19,8 @@ const assegnaQualcosa = (e: Espr): boolean =>
 
 export function generaIR(a: AlberoTipato): ModuloIR {
   const dati: DatoGlobale[] = [];
+  const costanti = new Map(a.dichiarazioni.flatMap(d => (d.k === 'costante' ? [[d.nome, d.valore] as const] : [])));
+  const ctx = { costante: (n: string) => costanti.get(n), structs: a.structs };
   const testi = new Map<string, string>();
   const etichettaTesto = (s: string): string => {
     let nome = testi.get(s);
@@ -36,8 +38,8 @@ export function generaIR(a: AlberoTipato): ModuloIR {
       const byte = dato.byte = new Uint8Array(dim), vista = new DataView(byte.buffer);
       const metti = (e: Espr, t: Tipo, off: number) => {
         if (e.k === 'testo') dato.puntatori.push({ offset: off, nome: etichettaTesto(e.valore) });
-        else if (t.k === 'char') vista.setUint8(off, valutaCostante(e) & 255);
-        else vista.setInt32(off, valutaCostante(e), true);
+        else if (t.k === 'char') vista.setUint8(off, valutaCostante(e, ctx) & 255);
+        else vista.setInt32(off, valutaCostante(e, ctx), true);
       };
       if (d.iniz.k === 'lista') {
         const el = (d.tipo as Tipo & { k: 'array' }).di;

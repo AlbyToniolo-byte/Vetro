@@ -1,0 +1,106 @@
+// La shell è il processo 1: legge una riga, crea un figlio con fork, e il figlio diventa il programma richiesto con esegui.
+
+const int MAX = 80;
+
+/** Legge una riga mostrando ciò che si scrive: la console da sola non fa eco. */
+void leggi_riga(char* s) {
+  int n = 0;
+  while (1) {
+    int c = leggi_car();
+    if (c == '\n' || c == '\r') break;
+    if (c == 8 || c == 127) {
+      if (n) {
+        n--;
+        stampa_testo("\x08 \x08");
+      }
+    } else if (c >= 32 && n < MAX - 1) {
+      s[n++] = c;
+      stampa_car(c);
+    }
+  }
+  s[n] = 0;
+  stampa_car('\n');
+}
+
+void aiuto() {
+  riga("Programmi: scrivi 'ls' per l'elenco, poi il nome e un eventuale argomento.");
+  riga("  nome &          lascia il programma in sottofondo");
+  riga("  salva F testo   scrive il testo nel file F");
+  riga("  cancella F      cancella il file F");
+  riga("  uccidi PID      termina un processo");
+  riga("  politica N      0 a turno, 1 a priorita', 2 con ereditarieta'");
+  riga("  spegni          spegne la macchina");
+}
+
+/** Divide la riga al primo spazio e restituisce il resto. */
+char* taglia(char* s) {
+  while (*s && *s != ' ') s++;
+  if (*s) *s++ = 0;
+  while (*s == ' ') s++;
+  return s;
+}
+
+void salva(char* resto) {
+  char* testo = taglia(resto);
+  int f = apri(resto, 1);
+  if (f < 0 || scrivi(f, testo, lunghezza(testo)) < 0 || scrivi(f, "\n", 1) < 0) riga("Non riesco a scrivere quel file.");
+  if (f >= 0) chiudi(f);
+}
+
+void lancia(char* nome, char* argomenti, int sottofondo) {
+  int figlio = fork();
+  if (figlio < 0) {
+    riga("Troppi processi o memoria finita.");
+    return;
+  }
+  if (figlio == 0) {
+    priorita(2);                     // la shell resta più pronta dei programmi
+    esegui(nome, argomenti);
+    stampa_testo(nome);              // si arriva qui solo se esegui è fallita
+    riga(": programma sconosciuto. Prova 'aiuto'.");
+    esci(127);
+  }
+  if (sottofondo) {
+    stampa_testo("avviato, pid ");
+    stampa(figlio);
+    stampa_car('\n');
+    return;
+  }
+  int codice = 0;
+  int chi = 0;
+  // Nel frattempo possono finire anche i programmi in sottofondo: si raccolgono e si continua ad aspettare.
+  while (chi != figlio && chi != -1) chi = attendi(&codice);
+  if (codice) {
+    stampa_testo("codice di uscita ");
+    stampa(codice);
+    stampa_car('\n');
+  }
+}
+
+int main() {
+  char comando[MAX];
+  riga("Vetro: sistema pronto. Scrivi 'aiuto' per cominciare.");
+  while (1) {
+    stampa_testo("$ ");
+    leggi_riga(comando);
+    int n = lunghezza(comando);
+    while (n && comando[n - 1] == ' ') comando[--n] = 0;
+    int sottofondo = n > 0 && comando[n - 1] == '&';
+    if (sottofondo) {
+      comando[--n] = 0;
+      while (n && comando[n - 1] == ' ') comando[--n] = 0;
+    }
+    char* resto = taglia(comando);
+    if (comando[0] == 0) continue;
+    if (uguali(comando, "aiuto")) aiuto();
+    else if (uguali(comando, "spegni")) return 0;
+    else if (uguali(comando, "salva")) salva(resto);
+    else if (uguali(comando, "cancella")) {
+      if (cancella(resto) < 0) riga("Non riesco a cancellare quel file.");
+    } else if (uguali(comando, "uccidi")) {
+      if (termina(numero(resto)) < 0) riga("Nessun processo con quel pid.");
+    } else if (uguali(comando, "politica")) {
+      if (politica(numero(resto)) < 0) riga("Le politiche sono 0, 1 e 2.");
+    } else lancia(comando, resto, sottofondo);
+  }
+}

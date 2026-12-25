@@ -1,0 +1,37 @@
+// Cinque filosofi, cinque forchette. Con l'argomento "ordine" l'ultimo prende le forchette al contrario e il ciclo di attese si spezza.
+const int N = 5;
+
+void filosofo(int i, int* forchette, int ordinati) {
+  int prima = forchette[i];
+  int seconda = forchette[(i + 1) % N];
+  if (ordinati && i == N - 1) {
+    int t = prima;
+    prima = seconda;
+    seconda = t;
+  }
+  for (int volta = 0; volta < 3; volta++) {
+    sem_giu(prima);
+    dormi(2);                        // il tempo perché anche i vicini prendano la loro prima forchetta
+    sem_giu(seconda);
+    stampa_testo("filosofo ");
+    stampa(i);
+    riga(" mangia");
+    lavora(5);
+    sem_su(seconda);
+    sem_su(prima);
+  }
+  esci(0);
+}
+
+int main() {
+  char modo[16];
+  int forchette[N];
+  argomento(modo, 16);
+  int ordinati = uguali(modo, "ordine");
+  for (int i = 0; i < N; i++) forchette[i] = sem_crea(1);
+  for (int i = 0; i < N; i++)
+    if (fork() == 0) filosofo(i, forchette, ordinati);
+  for (int i = 0; i < N; i++) attendi(NULL);
+  riga("Tutti sazi.");
+  return 0;
+}

@@ -1,0 +1,28 @@
+// Due processi incrementano lo stesso contatore. Senza semaforo una prelazione tra lettura e scrittura fa perdere incrementi.
+// Prova 'corsa' e poi 'corsa protetta'.
+int main() {
+  char modo[16];
+  argomento(modo, 16);
+  int protetta = uguali(modo, "protetta");
+  int* contatore = condivisa();
+  int s = sem_crea(1);
+  for (int k = 0; k < 2; k++) {
+    if (fork() == 0) {
+      for (int i = 0; i < 3000; i++) {
+        if (protetta) sem_giu(s);
+        int v = *contatore;
+        for (int attesa = 0; attesa < 5; attesa++) {
+        }
+        *contatore = v + 1;
+        if (protetta) sem_su(s);
+      }
+      return 0;
+    }
+  }
+  while (attendi(NULL) != -1) {
+  }
+  stampa_testo("attesi 6000, ottenuti ");
+  stampa(*contatore);
+  stampa_car('\n');
+  return 0;
+}

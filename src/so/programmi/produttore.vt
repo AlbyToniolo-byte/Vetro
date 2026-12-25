@@ -1,0 +1,40 @@
+// Produttore e consumatore su un buffer circolare di 4 posti, con i tre semafori classici.
+const int POSTI = 4;
+
+int main() {
+  int* buffer = condivisa();
+  int vuoti = sem_crea(POSTI);
+  int pieni = sem_crea(0);
+  int mutex = sem_crea(1);
+  if (fork() == 0) {
+    for (int i = 1; i <= 12; i++) {
+      sem_giu(vuoti);
+      sem_giu(mutex);
+      buffer[i % POSTI] = i * i;
+      stampa_testo("+");
+      stampa(i * i);
+      stampa_car(' ');
+      sem_su(mutex);
+      sem_su(pieni);
+    }
+    return 0;
+  }
+  int somma = 0;
+  for (int i = 1; i <= 12; i++) {
+    sem_giu(pieni);
+    sem_giu(mutex);
+    int x = buffer[i % POSTI];
+    sem_su(mutex);
+    sem_su(vuoti);
+    stampa_testo("-");
+    stampa(x);
+    stampa_car(' ');
+    somma += x;
+    dormi(1);                        // il consumatore è lento: il buffer si riempie e il produttore aspetta
+  }
+  attendi(NULL);
+  stampa_testo("\nsomma ");
+  stampa(somma);
+  stampa_car('\n');
+  return 0;
+}

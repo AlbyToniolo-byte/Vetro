@@ -594,16 +594,21 @@ void termina_processo(int i, int codice) {
     if (semafori[s].usato == p->pid) chiudi_semaforo(s);
   }
   libera_memoria(p);
+  // Gli orfani non hanno più chi legga il loro codice: li raccoglie il kernel, subito o quando finiranno.
+  for (int k = 0; k < MAX_PROC; k++) {
+    if (tabella[k].stato != LIBERO && tabella[k].padre == p->pid) {
+      tabella[k].padre = 0;
+      if (tabella[k].stato == ZOMBIE) tabella[k].stato = LIBERO;
+    }
+  }
+  if (p->padre == 0) {
+    p->stato = LIBERO;
+    return;
+  }
   p->codice = codice;
   p->stato = ZOMBIE;                             // resta in tabella finché il padre non legge il codice
-  for (int k = 0; k < MAX_PROC; k++) {
-    if (tabella[k].stato != LIBERO && tabella[k].padre == p->pid) tabella[k].padre = 1;
-  }
-  // Si svegliano sia il padre sia il processo 1, che potrebbe avere appena ereditato uno zombie.
   int padre = per_pid(p->padre);
-  if (padre >= 0 && tabella[padre].stato == ATTENDE_FIGLIO) tabella[padre].stato = PRONTO;
-  int primo = per_pid(1);
-  if (primo >= 0 && tabella[primo].stato == ATTENDE_FIGLIO) tabella[primo].stato = PRONTO;
+  if (tabella[padre].stato == ATTENDE_FIGLIO) tabella[padre].stato = PRONTO;
 }
 
 // ==== Semafori ====
@@ -712,6 +717,13 @@ void programma_timer() {
   *(int*)(MTIMECMP + 4) = 0;
 }
 
+/** Ctrl+C: via tutti tranne la shell. È anche il solo modo di uscire da uno stallo. */
+void interrompi_tutti() {
+  scrivi_testo("^C\n");
+  for (int i = 0; i < MAX_PROC; i++)
+    if (tabella[i].stato != LIBERO && tabella[i].stato != ZOMBIE && tabella[i].pid != 1) termina_processo(i, 130);
+}
+
 void scatto(int chi) {
   storia[scatti % N_STORIA] = chi + 1;
   scatti++;
@@ -720,6 +732,10 @@ void scatto(int chi) {
   while (quanti_tasti < N_TASTI) {
     int c = *(int*)CONSOLE;
     if (c < 0) break;
+    if (c == 3) {
+      interrompi_tutti();
+      continue;
+    }
     tasti[(primo_tasto + quanti_tasti) % N_TASTI] = c;
     quanti_tasti++;
   }
@@ -934,7 +950,7 @@ int* trap_kernel() {
   struct Processo* p = &tabella[corrente];
   if (causa < 0) {                               // bit alto acceso: è un'interruzione, cioè il timer
     scatto(corrente);
-    p->stato = PRONTO;                           // prelazione
+    if (p->stato == IN_CORSO) p->stato = PRONTO; // prelazione, a meno che Ctrl+C non l'abbia terminato
   } else if (causa == 8) chiamata_sistema(corrente);
   else if (causa == 12 || causa == 13 || causa == 15) {
     p->page_fault++;

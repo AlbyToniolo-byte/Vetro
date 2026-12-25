@@ -1,0 +1,30 @@
+// Tabella dei processi.
+char* nome_stato(int s) {
+  if (s == 1) return "pronto";
+  if (s == 2) return "in corso";
+  if (s == 3) return "dorme";
+  if (s == 4) return "semaforo";
+  if (s == 5) return "attende figlio";
+  if (s == 6) return "attende tasto";
+  return "zombie";
+}
+
+int main() {
+  int d[6];
+  riga("pid padre priorita' scatti page fault stato");
+  for (int i = 0; processo(i, d) == 0; i++) {
+    if (d[2] == 0) continue;
+    stampa(d[0]);
+    stampa_testo("   ");
+    stampa(d[1]);
+    stampa_testo("     ");
+    stampa(d[3]);
+    stampa_testo("         ");
+    stampa(d[4]);
+    stampa_testo("      ");
+    stampa(d[5]);
+    stampa_testo("          ");
+    riga(nome_stato(d[2]));
+  }
+  return 0;
+}

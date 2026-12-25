@@ -1,0 +1,39 @@
+
+// ==== Libreria comune, aggiunta in coda a ogni programma ====
+
+int lunghezza(char* s) {
+  int n = 0;
+  while (s[n]) n++;
+  return n;
+}
+
+int uguali(char* a, char* b) {
+  while (*a && *a == *b) {
+    a++;
+    b++;
+  }
+  return *a == *b;
+}
+
+/** Intero in testa al testo; 0 se non c'è. */
+int numero(char* s) {
+  int n = 0;
+  int segno = 1;
+  if (*s == '-') {
+    segno = -1;
+    s++;
+  }
+  while (*s >= '0' && *s <= '9') n = n * 10 + *s++ - '0';
+  return n * segno;
+}
+
+void riga(char* s) {
+  stampa_testo(s);
+  stampa_car('\n');
+}
+
+/** Occupa il processore per circa n migliaia di istruzioni. */
+void lavora(int n) {
+  for (int i = 0; i < n * 200; i++) {
+  }
+}

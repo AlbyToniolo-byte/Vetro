@@ -7,7 +7,7 @@
     "dev": "vite --port 5200 --strictPort",
     "build": "tsc && vite build",
     "preview": "vite preview --port 5200 --strictPort",
-    "test": "node --test --test-concurrency=2 \"test/**/*.test.ts\"",
+    "test": "node --import ./strumenti/raw.mjs --test --test-concurrency=2 \"test/**/*.test.ts\"",
     "tipi": "tsc"
   },
   "engines": {

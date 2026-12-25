@@ -99,7 +99,7 @@ const bRiga = comando('Riga', 'R', 'Avanza di una riga, entrando nelle funzioni'
 const bScavalca = comando('Scavalca', 'S', 'Avanza di una riga senza entrare nelle funzioni', () => chiedi({ t: 'avanti', unita: 'scavalca' }));
 const bAzzera = comando('Da capo', 'A', 'Riporta la macchina all\'inizio', () => chiedi({ t: 'azzera' }));
 const TASTI: Record<string, HTMLButtonElement> = { e: bEsegui, b: bIndietro, i: bIstruzione, r: bRiga, s: bScavalca, a: bAzzera };
-addEventListener('keydown', e => {
+window.addEventListener('keydown', e => {
   if (e.ctrlKey && e.key === 'Enter' || e.metaKey && e.key === 'Enter') { e.preventDefault(); compila(); corri(); return; }
   if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest('input,textarea,select,[data-terminale]')) return;
   const b = TASTI[e.key.toLowerCase()];

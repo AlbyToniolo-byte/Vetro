@@ -1,0 +1,45 @@
+// Conta i page fault: le pagine arrivano al primo uso, e dopo una fork si copiano solo quelle che qualcuno scrive.
+int fault() {
+  int d[6];
+  int mio = pid();
+  for (int i = 0; processo(i, d) == 0; i++)
+    if (d[0] == mio && d[2] != 0) return d[5];
+  return 0;
+}
+
+void misura(char* cosa, int prima) {
+  int ora = fault();
+  stampa(ora - prima);
+  stampa_testo(" page fault: ");
+  riga(cosa);
+}
+
+int main() {
+  int p = fault();
+  char* heap = cresci(20 * 4096);
+  misura("chiedere 20 pagine di heap (e' solo una promessa)", p);
+
+  p = fault();
+  for (int i = 0; i < 20; i++) heap[i * 4096] = i;
+  misura("toccarle una per una", p);
+
+  p = fault();
+  for (int i = 0; i < 20; i++) heap[i * 4096] += 1;
+  misura("toccarle di nuovo", p);
+
+  if (fork() == 0) {
+    p = fault();
+    int s = 0;
+    for (int i = 0; i < 20; i++) s += heap[i * 4096];
+    misura("il figlio le legge tutte: sono ancora in comune col padre", p);
+    p = fault();
+    for (int i = 0; i < 5; i++) heap[i * 4096] = 0;
+    misura("il figlio ne scrive 5: solo quelle si copiano", p);
+    return 0;
+  }
+  attendi(NULL);
+  stampa_testo("il padre vede ancora ");
+  stampa(heap[4 * 4096]);
+  riga(" nella quinta pagina");
+  return 0;
+}

@@ -1,0 +1,13 @@
+// Elenca i file: la directory si legge una voce alla volta.
+int main() {
+  char nome[20];
+  int dim;
+  for (int i = 0; (dim = elenca(i, nome)) != -2; i++) {
+    if (dim == -1) continue;
+    stampa_testo(nome);
+    for (int k = lunghezza(nome); k < 16; k++) stampa_car(' ');
+    stampa(dim);
+    riga(" byte");
+  }
+  return 0;
+}

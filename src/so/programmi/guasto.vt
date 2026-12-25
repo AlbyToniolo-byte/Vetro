@@ -1,0 +1,8 @@
+// Un puntatore sbagliato uccide solo chi lo usa: il kernel e la shell restano in piedi.
+int main() {
+  int* p = NULL;
+  riga("ora scrivo all'indirizzo 0");
+  *p = 42;
+  riga("questa riga non si vedra' mai");
+  return 0;
+}

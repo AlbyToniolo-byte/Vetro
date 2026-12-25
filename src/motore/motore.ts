@@ -31,14 +31,14 @@ export class Motore {
   protected pila: { ritorno: number; da: number }[] = [];
   protected fermate = new Set<number>();
   private ingressi: { a: number; testo: string }[] = []; // per poter rifare la storia identica
-  private daCapo = true;
+  protected daCapo = true;
   memoria = RAM_BASE;
 
-  constructor(unita: Record<string, Compilato>, config: ConfigTempi = CONFIG_TEMPI) {
-    this.unita = unita; this.config = config; this.avvia();
+  constructor(unita: Record<string, Compilato>, config: ConfigTempi = CONFIG_TEMPI, disco?: Uint8Array) {
+    this.unita = unita; this.config = config; this.avvia(disco);
   }
   /** Porta la macchina all'istante zero. Le sottoclassi cambiano solo questo. */
-  protected avvia(): void {
+  protected avvia(_disco?: Uint8Array): void {
     this.m = new Macchina();
     this.m.ambiente = ambienteNudo;
     this.m.carica(this.unita.programma!.programma);
