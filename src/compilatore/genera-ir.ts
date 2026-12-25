@@ -3,6 +3,7 @@ import type { AlberoTipato, Espr, Iniz, Istr, OpBin, Pos, Simbolo, Tipo } from '
 import { CHAR, decadi, dimTipo, allinTipo } from '../contratti/lingua.ts';
 import type { Blocco, DatoGlobale, FineIR, FunzioneIR, IstrIR, ModuloIR, OpConfronto, OpIR, Operando, Vreg } from '../contratti/ir.ts';
 import { C, V } from '../contratti/ir.ts';
+import { calcolaCostante } from './ottimizza.ts';
 import { figli } from '../linguaggio/visita.ts';
 import { valutaCostante } from '../linguaggio/tipi.ts';
 
@@ -147,7 +148,12 @@ function generaFunzione(d: { nome: string; ritorno: Tipo; parametri: { nome: str
       case 'numero': case 'sizeof': return C(e.valore);
       case 'nome': return e.simbolo!.genere === 'costante' ? C(e.simbolo!.valore!) : leggi(luogo(e), e.tipo);
       case 'indice': case 'campo': return leggi(luogo(e), e.tipo);
-      case 'cast': return converti(valore(e.su), decadi(e.su.tipo), e.tipo);
+      case 'cast': {
+        // `*(int*)(BASE + 4)`: l'indirizzo di un dispositivo deve restare riconoscibile come costante anche senza ottimizzazioni.
+        const c = e.tipo.k === 'punt' ? costante(e.su) : null;
+        if (c !== null) return C(c);
+        return converti(valore(e.su), decadi(e.su.tipo), e.tipo);
+      }
       case 'unario': {
         if (e.op === '*') return leggi(luogo(e), e.tipo);
         if (e.op === '&') return indirizzo(e.su);
@@ -343,5 +349,13 @@ function generaFunzione(d: { nome: string; ritorno: Tipo; parametri: { nome: str
   }
   f.blocchi = f.blocchi.map(({ id, istr, fine }) => ({ id, istr, fine }));
   return f;
+}
+/** Valore di un'espressione fatta solo di numeri e costanti, altrimenti null. */
+function costante(e: Espr): number | null {
+  if (e.k === 'numero' || e.k === 'sizeof') return e.valore;
+  if (e.k === 'nome') return e.simbolo!.genere === 'costante' ? e.simbolo!.valore! : null;
+  if (e.k !== 'binario') return null;
+  const a = costante(e.a), b = costante(e.b);
+  return a === null || b === null ? null : calcolaCostante((ARIT[e.op] ?? CONF[e.op])!, a, b);
 }
 const successori = (x: FineIR): number[] => (x.k === 'salta' ? [x.a] : x.k === 'ramifica' ? [x.vero, x.falso] : []);

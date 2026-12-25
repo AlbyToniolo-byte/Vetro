@@ -93,7 +93,8 @@ const int MAX_SEM = 16;
 struct Semaforo {
   int usato;                         // pid di chi l'ha creato, 0 se libero
   int valore;
-  int possessore;                    // indice dell'ultimo processo passato, -1 se nessuno
+  int mutex;                         // nato con valore 1: ha un possessore, e solo allora l'ereditarietà ha senso
+  int possessore;                    // indice del processo che lo tiene, -1 se nessuno o se non è un mutex
   int in_coda;
   int coda[MAX_PROC];
 };
@@ -579,8 +580,7 @@ int duplica(struct Processo* padre) {
   return p->pid;
 }
 
-void ricalcola_priorita(int i);
-void eredita(int s);
+void ricalcola_priorita();
 void togli_dalla_coda(int s, int i);
 void chiudi_semaforo(int s);
 
@@ -591,14 +591,12 @@ void termina_processo(int i, int codice) {
     *(int*)SPEGNI = codice;
     return;
   }
-  if (p->stato == SU_SEMAFORO) {
-    togli_dalla_coda(p->semaforo, i);
-    eredita(p->semaforo);                        // chi lo possiede non eredita più nulla da un morto
-  }
+  if (p->stato == SU_SEMAFORO) togli_dalla_coda(p->semaforo, i);
   for (int s = 0; s < MAX_SEM; s++) {
     if (semafori[s].possessore == i) semafori[s].possessore = -1;
     if (semafori[s].usato == p->pid) chiudi_semaforo(s);
   }
+  ricalcola_priorita();                          // da un morto, e da un semaforo chiuso, non si eredita più nulla
   libera_memoria(p);
   // Gli orfani non hanno più chi legga il loro codice: li raccoglie il kernel, subito o quando finiranno.
   for (int k = 0; k < MAX_PROC; k++) {
@@ -630,28 +628,28 @@ void togli_dalla_coda(int s, int i) {
   for (; k < q->in_coda; k++) q->coda[k] = q->coda[k + 1];
 }
 
-/** La priorità effettiva è la migliore tra la propria e quelle di chi aspetta un semaforo che possiedo. */
-void ricalcola_priorita(int i) {
-  int nuova = tabella[i].priorita;
-  if (politica == 2) {
+/**
+ * La priorità effettiva è la migliore tra la propria e quelle di chi aspetta un mutex che possiedo.
+ * Si riparte da zero e si ripete finché nulla cambia: chi possiede può a sua volta aspettare un altro, e l'eredità risale
+ * la catena in qualunque ordine siano i processi. Ogni giro sistema almeno un anello, quindi bastano MAX_PROC giri.
+ */
+void ricalcola_priorita() {
+  for (int i = 0; i < MAX_PROC; i++) tabella[i].effettiva = tabella[i].priorita;
+  int cambiato = politica == 2;
+  while (cambiato) {
+    cambiato = 0;
     for (int s = 0; s < MAX_SEM; s++) {
-      if (semafori[s].usato && semafori[s].possessore == i)
-        for (int k = 0; k < semafori[s].in_coda; k++) {
-          int e = tabella[semafori[s].coda[k]].effettiva;
-          if (e < nuova) nuova = e;
+      struct Semaforo* q = &semafori[s];
+      if (!q->usato || q->possessore < 0) continue;
+      struct Processo* p = &tabella[q->possessore];
+      for (int k = 0; k < q->in_coda; k++) {
+        int e = tabella[q->coda[k]].effettiva;
+        if (e < p->effettiva) {
+          p->effettiva = e;
+          cambiato = 1;
         }
+      }
     }
-  }
-  tabella[i].effettiva = nuova;
-}
-
-void eredita(int s) {
-  // Chi possiede il semaforo può essere fermo su un altro: l'eredità si propaga lungo la catena, al più MAX_PROC volte.
-  for (int passi = 0; passi < MAX_PROC && s >= 0; passi++) {
-    int chi = semafori[s].possessore;
-    if (chi < 0) return;
-    ricalcola_priorita(chi);
-    s = tabella[chi].stato == SU_SEMAFORO ? tabella[chi].semaforo : -1;
   }
 }
 
@@ -660,6 +658,7 @@ int crea_semaforo(int pid, int valore) {
     if (!semafori[s].usato) {
       semafori[s].usato = pid;
       semafori[s].valore = valore;
+      semafori[s].mutex = valore == 1;
       semafori[s].possessore = -1;
       semafori[s].in_coda = 0;
       return s;
@@ -685,16 +684,16 @@ void giu(int i, int s) {
   tabella[i].regs[10] = 0;
   if (q->valore > 0) {
     q->valore--;
-    q->possessore = i;
+    if (q->mutex) q->possessore = i;
     return;
   }
   q->coda[q->in_coda++] = i;
   tabella[i].semaforo = s;
   tabella[i].stato = SU_SEMAFORO;
-  eredita(s);
+  ricalcola_priorita();
 }
 
-void su(int i, int s) {
+void su(int s) {
   struct Semaforo* q = &semafori[s];
   if (q->in_coda == 0) {
     q->valore++;
@@ -708,19 +707,26 @@ void su(int i, int s) {
     }
     int chi = q->coda[k];
     togli_dalla_coda(s, chi);
-    q->possessore = chi;
+    if (q->mutex) q->possessore = chi;
     sveglia_da_semaforo(chi, 0);
-    ricalcola_priorita(chi);
   }
-  ricalcola_priorita(i);
+  ricalcola_priorita();
 }
 
 // ==== Tempo e scheduler ====
 
 void programma_timer() {
-  // shortcut: solo i 32 bit bassi, bastano per 4 miliardi di istruzioni
-  *(int*)MTIMECMP = *(int*)MTIME + QUANTO;
-  *(int*)(MTIMECMP + 4) = 0;
+  // mtime ha 64 bit e si legge in due metà: se nel frattempo la bassa è ripartita da zero, si rilegge.
+  int alta;
+  int bassa;
+  do {
+    alta = *(int*)(MTIME + 4);
+    bassa = *(int*)MTIME;
+  } while (alta != *(int*)(MTIME + 4));
+  int nuova = bassa + QUANTO;
+  if ((char*)nuova < (char*)bassa) alta++;       // riporto: i puntatori si confrontano senza segno
+  *(int*)MTIMECMP = nuova;
+  *(int*)(MTIMECMP + 4) = alta;
 }
 
 /** Ctrl+C: via tutti tranne la shell. È anche il solo modo di uscire da uno stallo. */
@@ -869,7 +875,7 @@ void chiamata_sistema(int i) {
   else if (n == 13) p->stato = PRONTO;
   else if (n == 14) {
     if (a > 0) {
-      p->sveglia = scatti + a;
+      p->sveglia = a > 0x7FFFFFFF - scatti ? 0x7FFFFFFF : scatti + a;
       p->stato = DORME;
     }
   } else if (n == 15) p->regs[10] = p->pid;
@@ -883,7 +889,7 @@ void chiamata_sistema(int i) {
     if (a < 0 || a > 3) p->regs[10] = -1;
     else {
       p->priorita = a;
-      ricalcola_priorita(i);
+      ricalcola_priorita();
       p->regs[10] = 0;
     }
   } else if (n == 18) p->regs[10] = scatti;
@@ -901,7 +907,7 @@ void chiamata_sistema(int i) {
   } else if (n == 22) {
     if (semaforo_valido(a)) {
       p->regs[10] = 0;
-      su(i, a);
+      su(a);
     } else p->regs[10] = -1;
   } else if (n == 23) p->regs[10] = (int)pagina_condivisa(p);
   else if (n == 24) {
@@ -931,7 +937,7 @@ void chiamata_sistema(int i) {
     if (a < 0 || a > 2) p->regs[10] = -1;
     else {
       politica = a;
-      for (int k = 0; k < MAX_PROC; k++) ricalcola_priorita(k);
+      ricalcola_priorita();
       p->regs[10] = 0;
     }
   } else p->regs[10] = -1;

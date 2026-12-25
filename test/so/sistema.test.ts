@@ -95,6 +95,28 @@ test('chi eredita una priorità la perde se chi aspettava viene ucciso', () => {
       dormi(3); int durante = eff(); termina(f); stampa(durante); stampa(eff()); politica(0); return 0; }`);
   assert.match(comando(s, 'prova\n'), /\n02/);
 });
+const CATENA = (prima: string, dopo: string) => `int eff(int chi) { int d[6]; for (int i = 0; processo(i, d) == 0; i++) if (d[0] == chi) return d[3]; return -1; }
+  int main() { ${prima} int s1 = sem_crea(1); int s2 = sem_crea(1);
+    int h = fork(); if (h == 0) { priorita(3); sem_giu(s1); dormi(60); sem_su(s1); return 0; } dormi(2);
+    int w = fork(); if (w == 0) { priorita(2); sem_giu(s2); sem_giu(s1); return 0; } dormi(2);
+    int v = fork(); if (v == 0) { priorita(0); sem_giu(s2); return 0; } dormi(2);
+    ${dopo} stampa(eff(h)); stampa(eff(w)); termina(v); stampa(eff(h)); politica(0); stampa(eff(h)); return 0; }`;
+test('l\'eredità risale la catena, anche se la politica cambia quando la catena esiste già', () => {
+  assert.match(comando(conProgramma(CATENA('politica(2);', '')), 'prova\n'), /\n0023/);
+  assert.match(comando(conProgramma(CATENA('', 'politica(2);')), 'prova\n'), /\n0023/);
+});
+test('il timer supera i 32 bit senza fermare il sistema', () => {
+  const s = acceso();
+  s.m.mtime = 2 ** 32 - 50_000; s.m.mtimecmp = s.m.mtime + 100;
+  for (let i = 0; i < 5; i++) assert.match(comando(s, 'ls\n'), /leggimi/);
+  assert.ok(s.m.mtime > 2 ** 32);
+});
+test('dormire quasi per sempre non sveglia subito', () => {
+  const s = conProgramma('int main() { dormi(0x7FFFFFFF); stampa_testo("sveglio"); return 0; }');
+  s.m.metti('prova\n'); s.m.prendiUscita();
+  for (let i = 0; i < 300; i++) s.m.esegui(100_000);
+  assert.ok(!s.m.prendiUscita().includes('sveglio'));
+});
 test('una scrittura da un puntatore sbagliato non tocca il file', () => {
   const s = conProgramma(`int main() { char b[8]; int f = apri("nuovo", 1); stampa(scrivi(f, "abc", 3)); stampa(scrivi(f, (char*)0x00100000, 600)); chiudi(f); f = apri("nuovo", 0); stampa(leggi(f, b, 8)); return 0; }`);
   assert.match(comando(s, 'prova\n'), /\n3-13/);

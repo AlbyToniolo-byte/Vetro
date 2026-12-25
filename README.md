@@ -93,6 +93,7 @@ Funzioni predefinite per ogni programma: `stampa(int)`, `stampa_car(int)`, `stam
 - Il kernel gira in modo macchina e i processi in modo utente con Sv32: manca il modo supervisore di un RISC-V vero.
 - La pipeline è un modello guidato dagli eventi già avvenuti: non mostra le istruzioni prelevate per sbaglio dopo un salto, ne conta i cicli persi.
 - Con il sistema operativo il modello dei tempi è spento, perché ogni comando vale centinaia di migliaia di istruzioni.
+- L'ereditarietà della priorità vale per i semafori creati con valore 1, usati come mutex: un semaforo che conta non ha un possessore.
 - Il disco del sistema vive in memoria: «Da capo» o un ricaricamento della pagina lo riportano allo stato iniziale. Il tuo sorgente invece resta salvato nel browser.
 - Nel sistema operativo i punti di arresto valgono per il codice mostrato nel momento in cui li metti. Tornare indietro rifà la storia dall'avvio, quindi dopo molti milioni di istruzioni richiede qualche secondo.
 - L'allocatore non divide la vita di una variabile: chi non trova un registro resta in memoria per tutta la funzione.

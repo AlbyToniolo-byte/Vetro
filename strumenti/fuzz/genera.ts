@@ -620,14 +620,16 @@ class Generatore {
     out.push('');
     out.push(...this.gira(), 'int frec(int n, int* a) {', '  if (n < 1 || n > 6) { return *a; }', '  *a = *a + n;',
       '  return frec(n - 1, a) + frec(n - 2, a);', '}', '');
-    const chiamabili: Fn[] = [FREC];
+    const chiamabili: Fn[] = [FREC], corpi: string[][] = [];
     for (const f of fns) {
       this.fn = chiamabili.slice();
-      out.push(...this.funzione(f));
+      corpi.push(this.funzione(f));
       chiamabili.push(f);
     }
     this.fn = chiamabili.slice();
-    out.push(...this.principale());
+    corpi.push(this.principale());
+    // Metà delle volte chi chiama viene prima di chi è chiamato: il linguaggio lo permette.
+    out.push(...(this.p(0.5) ? corpi.reverse() : corpi).flat());
     return out.join('\n') + '\n';
   }
 }

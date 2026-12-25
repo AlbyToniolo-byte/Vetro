@@ -501,6 +501,8 @@ class Macchina {
       this.emit(PUSH, 0);   // senza return la funzione dà 0
       this.emit(RET);
     }
+    // Chi chiama può venire prima della definizione: solo adesso si sa quali corpi esistono davvero.
+    for (const i of this.prog) if (i.op === CALLX && this.funzioni[i.a].pc >= 0) i.op = CALL;
   }
 
   // ----- memoria a runtime -----

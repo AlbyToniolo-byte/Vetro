@@ -78,6 +78,7 @@ int main() {
 uguali('corto circuito, ternario, do, continue', `int n = 0; int t(int v) { n++; return v; }
 int main() { int r = t(0) && t(1) || t(2) && !t(0); int i = 0; do { if (i == 2) { i += 2; continue; } if (i > 6) break; i++; } while (i < 100);
   stampa(r); stampa(n); stampa(i); stampa(i > 5 ? i == 7 ? 1 : 2 : 3); if (!(n > 3 && i)) stampa(9); while (1) { if (++i > 20) return i; } }`);
+uguali('funzioni usate prima della definizione', 'int main() { stampa(g(3)); return h(); } int g(int x) { return x ? g(x - 1) + h() : 0; } int h() { return 7; }', { uscita: '21', codice: 7 });
 uguali('ingresso', `int main() { int c; int n = 0; while ((c = leggi_car()) != -1) { if (c >= 'a' && c <= 'z') c -= 32; stampa_car(c); n++; } return n; }`, { uscita: 'CIAO 1', codice: 6 }, 'ciao 1');
 
 test('int disallineato: errore ovunque; char[] usato come int: valido ovunque', () => {
@@ -88,6 +89,8 @@ test('int disallineato: errore ovunque; char[] usato come int: valido ovunque', 
 uguali('char[] usato come int', 'char g[3] = "ab"; char h[8]; int main() { char x = 1; char b[8] = "zz"; char y = 2; *(int*)b = 0x01020304; *(int*)h = 7; return b[0] * 100 + b[3] * 10 + h[0] + x + y + g[0]; }');
 test('gli accessi ai dispositivi non si uniscono e non si eliminano', () => {
   const s = `int main() { int a = *(int*)0x10000000; int b = *(int*)0x10000000; *(int*)0x10000000; int c = *(int*)0x10000000; *(int*)0x10000000 = 'Z'; int d = *(int*)0x10000000; return a * 1000000 + b * 10000 + c * 100 + d; }`;
+  const t = 'const int BASE = 0x02000000; int main() { int a = *(int*)(BASE + 0xBFF8); int b = *(int*)(BASE + 0xBFF8); return b > a; }';
+  for (const v of VARIANTI) assert.equal(esegui(t, v).codice, 1, `timer ${JSON.stringify(v)}`);
   for (const v of VARIANTI) { const r = esegui(s, v, '\x01\x02\x03\x04\x05'); assert.equal(r.codice, 1020405, JSON.stringify(v)); assert.equal(r.uscita, 'Z'); }
 });
 test('ogni istruzione nata dal sorgente conosce la propria riga', () => {
