@@ -28,7 +28,9 @@ let vista: Vista | null = null, unita: Record<string, Compilato> = {}, sorgenti:
 let errori: Diagnosi[] = [], opzioni: Opzioni = { ...NESSUNA }, puntato: Legame | null = null, uscita = '';
 let sistema = false;                       // vero quando gira il sistema operativo
 let mostrata = '';                         // unità di codice ora nelle lastre
-let mio = leggiRicordo() ?? ESEMPI[0]!.sorgente;
+// Solo la digitazione aggiorna la bozza, anche quando lo storage non è disponibile.
+let bozza = leggiRicordo();
+let mio = bozza ?? ESEMPI[0]!.sorgente;
 
 function leggiRicordo(): string | null { try { return localStorage.getItem('vetro.sorgente'); } catch { return null; } }
 /** I file scritti nel sistema operativo sopravvivono alla chiusura della pagina. Un dato rovinato vale come nessun dato. */
@@ -44,7 +46,7 @@ function ricorda(s: string): void { try { localStorage.setItem('vetro.sorgente',
 // ---- Lastre ----
 let attesa = 0;
 const editor = new Editor({
-  cambia(testo) { mio = testo; ricorda(testo); clearTimeout(attesa); attesa = window.setTimeout(compila, 350); },
+  cambia(testo) { mio = bozza = testo; ricorda(testo); descrivi(); clearTimeout(attesa); attesa = window.setTimeout(compila, 350); },
   fermate: righe => chiedi({ t: 'fermate', righe }),
   punta: r => punta(r === null ? null : colonne.daRiga(r)),
 });
@@ -122,8 +124,21 @@ window.addEventListener('keydown', e => {
   if (b && !b.disabled && b.offsetParent) { e.preventDefault(); b.click(); }
 });
 const OTT: [keyof Opzioni, string][] = [['costanti', 'costanti'], ['sottoespressioni', 'sottoespressioni'], ['codiceMorto', 'codice morto'], ['registri', 'registri']];
-const sceltaEsempio = h('select', { 'aria-label': 'Programma', onchange: () => { const e = ESEMPI[Number(sceltaEsempio.value)]; if (!e) return; mio = e.sorgente; ricorda(mio); descrivi(); editor.fermate.clear(); chiedi({ t: 'fermate', righe: [] }); editor.metti(mio); editor.scorri.scrollTop = 0; compila(); } },
-  h('option', { value: '' }, 'il tuo programma'), ESEMPI.map((e, n) => h('option', { value: n }, e.nome)));
+function caricaProgramma(sorgente: string): void {
+  mio = sorgente;
+  editor.fermate.clear();
+  chiedi({ t: 'fermate', righe: [] });
+  editor.metti(mio);
+  editor.scorri.scrollTop = 0;
+  descrivi();
+}
+const sceltaEsempio = h('select', { 'aria-label': 'Programma', onchange: () => {
+  const valore = sceltaEsempio.value;
+  caricaProgramma(valore === '' ? bozza ?? '' : ESEMPI[Number(valore)]!.sorgente);
+  compila();
+} },
+  h('option', { value: '' }, 'il tuo programma'), h('option', { value: 'esperimento', hidden: true, disabled: true }, 'esperimento guidato'),
+  ESEMPI.map((e, n) => h('option', { value: n }, e.nome)));
 const cosa = h('p', { class: 'cosa' });
 const COSA_SISTEMA = 'Kernel, shell e programmi sono scritti nel linguaggio di Vetro. Metti in pausa e avanza di una riga: le lastre seguono il kernel o il processo in esecuzione.';
 const banco = new Banco(testo => { chiedi({ t: 'ingresso', testo }); if (!vista?.inCorso) corri(); });
@@ -155,7 +170,7 @@ function agisci(a: Azione): void {
     corri(); return;
   }
   cambiaModo(false);
-  mio = a.sorgente; ricorda(mio); descrivi(); editor.metti(mio);
+  caricaProgramma(a.sorgente);
   opzioni = { ...NESSUNA, ...a.ottimizzazioni };
   document.querySelectorAll<HTMLInputElement>('.ottimizza input').forEach((x, n) => { x.checked = opzioni[OTT[n]![0]]; });
   cambiaTempi({ ...CONFIG_TEMPI, ...a.tempi }); rifaiPannelliTempi();
@@ -173,7 +188,13 @@ document.getElementById('app')!.append(barra, h('div', { class: 'piano' }, elGui
 
 // ---- Aggiornamenti ----
 /** Dice che programma è aperto e che cosa ha di interessante. */
-function descrivi(): void { const n = ESEMPI.findIndex(e => e.sorgente === mio); sceltaEsempio.value = n < 0 ? '' : String(n); cosa.textContent = ESEMPI[n]?.cosa ?? 'Scrivi: ogni modifica viene ricompilata da sola.'; }
+function descrivi(): void {
+  const n = ESEMPI.findIndex(e => e.sorgente === mio);
+  // Un esperimento fuori catalogo non deve occupare la voce che ripristina la bozza.
+  if (n < 0 && mio !== (bozza ?? '')) sceltaEsempio.value = 'esperimento';
+  else sceltaEsempio.value = n < 0 ? '' : String(n);
+  cosa.textContent = ESEMPI[n]?.cosa ?? 'Scrivi: ogni modifica viene ricompilata da sola.';
+}
 function compila(): void { clearTimeout(attesa); if (sistema) return; chiedi({ t: 'compila', sorgente: mio, ottimizzazioni: opzioni }); }
 
 function mettiUnita(nome: string): void {
